@@ -99,7 +99,7 @@ function wireSettingsUi() {
     const resetBtn = document.getElementById('btn-reset-storage');
     if (resetBtn) {
         resetBtn.addEventListener('click', function() {
-            if (!confirm('Apagar todas as preferências guardadas neste browser (tema, opções, ID do último documento)?\n\nA página será recarregada.')) return;
+            if (!confirm('Restaurar as opções ao padrão neste aparelho?\n\nA página será recarregada.')) return;
             ['readera-theme','readera-hide-chrome','readera-reading-mode','readera-tts-highlight',
              LS_AUTO_CLOUD,LS_RESUME_CLOUD,LS_LAST_CLOUD_DOC,'readera-voice-key',LS_TTS_ENGINE,
              'readera-speed','readera-continuous']
