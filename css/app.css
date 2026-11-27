@@ -499,7 +499,8 @@
             padding: 12px 14px;
             border-top: 1px solid rgba(128,128,128,0.12);
         }
-        .settings-group .settings-field:first-of-type { border-top: none; }
+        .settings-group .settings-field:first-of-type,
+        .settings-group .settings-field.hidden + .settings-field { border-top: none; }
         .settings-field-label {
             display: block;
             font-size: 0.88rem;
