@@ -100,7 +100,7 @@ function wireSettingsUi() {
     if (resetBtn) {
         resetBtn.addEventListener('click', function() {
             if (!confirm('Restaurar as opções ao padrão neste aparelho?\n\nA página será recarregada.')) return;
-            ['readera-theme','readera-hide-chrome','readera-reading-mode','readera-tts-highlight',
+            ['readera-theme','readera-hide-chrome','readera-reading-mode','readera-tts-highlight','readera-tts-highlight-style',
              LS_AUTO_CLOUD,LS_RESUME_CLOUD,LS_LAST_CLOUD_DOC,'readera-voice-key',LS_TTS_ENGINE,
              'readera-speed','readera-continuous']
                 .forEach(function(k) { safeStorage.removeItem(k); });
@@ -115,6 +115,15 @@ function wireSettingsUi() {
         hlCb.addEventListener('change', function() {
             safeStorage.setItem('readera-tts-highlight', hlCb.checked ? '1' : '0');
             if (!hlCb.checked) clearPdfHighlight();
+        });
+    }
+    var hlStyle = document.getElementById('opt-tts-highlight-style');
+    if (hlStyle) {
+        hlStyle.value = safeStorage.getItem('readera-tts-highlight-style') === 'line' ? 'line' : 'band';
+        hlStyle.addEventListener('change', function() {
+            safeStorage.setItem('readera-tts-highlight-style', hlStyle.value === 'line' ? 'line' : 'band');
+            ttsPdfHighlightLast = { start: -1, end: -1 };
+            if (isReading) updateHighlight(ttsAbsCharEnd || 0, 8);
         });
     }
 
@@ -150,6 +159,8 @@ function wireSettingsUi() {
             if (rateInp)    safeStorage.setItem('readera-speed', rateInp.value);
             if (contRead)   safeStorage.setItem('readera-continuous', contRead.checked ? '1' : '0');
             if (hlCb2)      safeStorage.setItem('readera-tts-highlight', hlCb2.checked ? '1' : '0');
+            var hlStyle2 = document.getElementById('opt-tts-highlight-style');
+            if (hlStyle2)   safeStorage.setItem('readera-tts-highlight-style', hlStyle2.value === 'line' ? 'line' : 'band');
             if (hideCb2)    safeStorage.setItem('readera-hide-chrome', hideCb2.checked ? '1' : '0');
             if (readCb2)    safeStorage.setItem('readera-reading-mode', readCb2.checked ? '1' : '0');
             if (autoClCb)   safeStorage.setItem(LS_AUTO_CLOUD, autoClCb.checked ? '1' : '0');

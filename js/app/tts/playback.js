@@ -309,6 +309,7 @@ function finalizeProxyPageEnd(capturedPage, capturedText) {
         ttsProxyEndFallbackTimer = null;
     }
     stopTtsProxyWatchdog();
+    stopTtsHighlightLoop();
     isReading = false;
     currentUtterance = null;
     ttsAbsCharEnd = capturedText.length;
@@ -422,7 +423,6 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
         ttsProxyEndFallbackTimer = null;
     }
 
-    var hlLast = 0;
     var prefetchNextDone = false;
     ttsAudioEl.ontimeupdate = function() {
         if (!isReading || ttsAudioEl.duration <= 0) return;
@@ -444,13 +444,11 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
                 if (proxyAudioStalledAtEnd()) finalizeProxyPageEnd(capturedPage, capturedText);
             }, isAppInBackground() ? 120 : 450);
         }
-        var now = Date.now();
-        if (now - hlLast < TTS_HIGHLIGHT_MS) return;
-        hlLast = now;
-        var charIdx = _ttsCharFromProgress(progress, capturedText);
+        var charIdx = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
         ttsAbsCharEnd = charIdx;
         updateHighlight(charIdx, 8);
     };
+    startTtsHighlightLoop(capturedText, capturedPage);
 
     function seekProxyToResumeFrac() {
         if (resumeFrac <= 0 || !ttsAudioEl || !(ttsAudioEl.duration > 0)) return;
@@ -564,10 +562,45 @@ function tryResumePausedProxyTts() {
     return true;
 }
 
-/* Reproduz a URL de streaming e gerencia todo o ciclo de vida do áudio */
-function _playTtsUrl(url, capturedText, capturedRanges, capturedPage, charOffset) {
-    if (!url) { showTtsToast('URL de áudio não disponível.'); return; }
+var ttsHighlightLoopGen = 0;
 
+var ttsHighlightLoopRaf = null;
+
+var ttsHighlightLoopChar = -1;
+
+function stopTtsHighlightLoop() {
+    ttsHighlightLoopGen++;
+    ttsHighlightLoopChar = -1;
+    if (ttsHighlightLoopRaf != null) {
+        cancelAnimationFrame(ttsHighlightLoopRaf);
+        ttsHighlightLoopRaf = null;
+    }
+}
+
+/* Em 2× o evento timeupdate pula palavras. O quadro a quadro lê o tempo do áudio. */
+function startTtsHighlightLoop(capturedText, capturedPage) {
+    stopTtsHighlightLoop();
+    if (!ttsHighlightWanted()) return;
+    var gen = ttsHighlightLoopGen;
+    function tick() {
+        if (gen !== ttsHighlightLoopGen) return;
+        if (!isReading || pageNum !== capturedPage || !ttsAudioEl) {
+            ttsHighlightLoopRaf = null;
+            return;
+        }
+        ttsHighlightLoopRaf = requestAnimationFrame(tick);
+        if (document.body.classList.contains('tts-paused')) return;
+        if (!(ttsAudioEl.duration > 0)) return;
+        var charIdx = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
+        if (charIdx === ttsHighlightLoopChar) return;
+        ttsHighlightLoopChar = charIdx;
+        ttsAbsCharEnd = charIdx;
+        updateHighlight(charIdx, 8);
+    }
+    ttsHighlightLoopRaf = requestAnimationFrame(tick);
+}
+
+function _startProxyAudio(url, capturedText, capturedRanges, capturedPage, charOffset) {
     if (!ttsAudioEl) {
         ttsAudioEl = document.createElement('audio');
         ttsAudioEl.preload = 'auto';
@@ -587,4 +620,38 @@ function _playTtsUrl(url, capturedText, capturedRanges, capturedPage, charOffset
     ttsStopRequested = false;
     setTtsButtonsState('playing');
     _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, { charOffset: charOffset || 0 });
+}
+
+/* Reproduz a URL de streaming e gerencia todo o ciclo de vida do áudio */
+function _playTtsUrl(url, capturedText, capturedRanges, capturedPage, charOffset) {
+    if (!url) { showTtsToast('URL de áudio não disponível.'); return; }
+
+    var token = ++ttsPlayToken;
+    ttsWordMarks = null;
+    var base = charOffset || 0;
+    if (ttsHighlightWanted() && /^https?:/i.test(url)) {
+        var voice = voiceSelect ? voiceSelect.value : 'pt-BR-FranciscaNeural';
+        var sendText = base > 0 ? capturedText.slice(base) : capturedText;
+        var key = _ttsCacheKey(capturedPage, sendText, voice, TTS_SERVER_RATE);
+        var packUrl = url.indexOf('pack=1') === -1 ? (url + '&pack=1') : url;
+        _loadSpokenAudio(packUrl, key, _ttsSendText(sendText)).then(function(entry) {
+            if (token !== ttsPlayToken) return;
+            ttsSpokenPlayKey = key;
+            _setTtsWordMarks(entry.marks, base);
+            _startProxyAudio(entry.blobUrl, capturedText, capturedRanges, capturedPage, base);
+        }).catch(function() {
+            if (token !== ttsPlayToken) return;
+            ttsSpokenPlayKey = null;
+            _startProxyAudio(url, capturedText, capturedRanges, capturedPage, base);
+        });
+        return;
+    }
+    var known = _spokenEntryForUrl(url);
+    if (known) {
+        ttsSpokenPlayKey = known.key;
+        _setTtsWordMarks(known.entry.marks, base);
+    } else {
+        ttsSpokenPlayKey = null;
+    }
+    _startProxyAudio(url, capturedText, capturedRanges, capturedPage, base);
 }

@@ -92,7 +92,9 @@ function _ttsGetTimeMap(text) {
         var w = 1;
         var nx = i + 1 < n ? text.charAt(i + 1) : ' ';
         var boundary = (nx === ' ' || nx === '\n' || nx === '\t');
-        if (c === '\n') w += 5;
+        /* O espaço quase não soa. Se ele pesar como letra, a faixa atrasa no meio da frase. */
+        if (c === ' ' || c === '\t') w = 0.3;
+        else if (c === '\n' || c === '\r') w = 4;
         else if (boundary) {
             if ('.!?\u2026'.indexOf(c) !== -1) w += 8;
             else if (',;:'.indexOf(c) !== -1) w += 3;
@@ -140,4 +142,158 @@ function _ttsProgressFromChar(charIdx, text) {
     if (p < 0) p = 0;
     if (p > 1) p = 1;
     return p;
+}
+
+function ttsHighlightWanted() {
+    var el = document.getElementById('opt-tts-highlight');
+    return !!(el && el.checked);
+}
+
+function ttsHighlightStyle() {
+    return safeStorage.getItem('readera-tts-highlight-style') === 'line' ? 'line' : 'band';
+}
+
+function _setTtsWordMarks(marks, charOffset) {
+    var base = charOffset > 0 ? (charOffset | 0) : 0;
+    ttsWordMarksBase = base;
+    if (!marks || !marks.length) {
+        ttsWordMarks = null;
+        return;
+    }
+    var out = [];
+    for (var i = 0; i < marks.length; i++) {
+        var m = marks[i];
+        if (!m || !(m.t >= 0) || !(m.start >= 0)) continue;
+        out.push({ t: Number(m.t), start: (m.start | 0) + base });
+    }
+    ttsWordMarks = out.length ? out : null;
+}
+
+/* Segundos do áudio atual → índice no texto. Com a lista da voz, ignora o chute por letra. */
+function _ttsCharFromAudioTime(time, text) {
+    var marks = ttsWordMarks;
+    if (marks && marks.length) {
+        var t = Number(time);
+        if (!(t > 0)) t = 0;
+        var lo = 0;
+        var hi = marks.length - 1;
+        var res = 0;
+        while (lo <= hi) {
+            var mid = (lo + hi) >> 1;
+            if (marks[mid].t <= t + 0.04) { res = mid; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        return marks[res].start;
+    }
+    var dur = ttsAudioEl && ttsAudioEl.duration;
+    if (!(dur > 0)) return 0;
+    var p = Number(time) / dur;
+    if (!(p > 0)) p = 0;
+    if (p > 1) p = 1;
+    return _ttsCharFromProgress(p, text);
+}
+
+/* Índice no texto → segundos do áudio atual. Voltar frase usa o mesmo mapa da faixa. */
+function _ttsAudioTimeFromChar(charIdx, text, duration) {
+    var marks = ttsWordMarks;
+    if (marks && marks.length) {
+        var idx = charIdx | 0;
+        var pick = marks[marks.length - 1];
+        for (var i = 0; i < marks.length; i++) {
+            if (marks[i].start >= idx) { pick = marks[i]; break; }
+        }
+        var at = pick.t;
+        if (!(at > 0)) at = 0;
+        if (duration > 0 && at > duration - 0.05) at = Math.max(0, duration - 0.05);
+        return at;
+    }
+    if (!(duration > 0)) return 0;
+    return _ttsProgressFromChar(charIdx, text) * duration;
+}
+
+var _ttsAlignCtx = null;
+
+function _ttsAlignContext() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!_ttsAlignCtx) {
+        try { _ttsAlignCtx = new AC(); } catch (e) { return null; }
+    }
+    if (_ttsAlignCtx.state === 'suspended' && _ttsAlignCtx.resume) {
+        _ttsAlignCtx.resume().catch(function() {});
+    }
+    return _ttsAlignCtx;
+}
+
+/* Reparte as palavras só no trecho em que há voz, para a faixa não correr no silêncio. */
+function _alignWordsToEnergy(buffer, text) {
+    var src = String(text || '');
+    var words = [];
+    var re = /\S+/g;
+    var found;
+    while ((found = re.exec(src))) {
+        var token = found[0];
+        var weight = 0;
+        for (var c = 0; c < token.length; c++) {
+            var ch = token.charAt(c);
+            if (ch === ' ' || ch === '\n' || ch === '\t') continue;
+            weight += 1;
+        }
+        if (!(weight > 0)) weight = 1;
+        words.push({ start: found.index, weight: weight });
+    }
+    if (!words.length || !buffer || !buffer.getChannelData) return [];
+    var channel = buffer.getChannelData(0);
+    var hop = Math.max(1, Math.round(buffer.sampleRate * 0.02));
+    var energies = [];
+    for (var i = 0; i < channel.length; i += hop) {
+        var end = Math.min(channel.length, i + hop);
+        var sum = 0;
+        var n = 0;
+        for (var s = i; s < end; s++) {
+            var sample = channel[s];
+            sum += sample * sample;
+            n++;
+        }
+        energies.push(n ? Math.sqrt(sum / n) : 0);
+    }
+    if (!energies.length) return [];
+    var sorted = energies.slice().sort(function(a, b) { return a - b; });
+    var median = sorted[sorted.length >> 1] || 0;
+    var thresh = median * 0.28;
+    var speech = [];
+    for (var f = 0; f < energies.length; f++) {
+        if (energies[f] > thresh) speech.push(f);
+    }
+    if (speech.length < energies.length * 0.15) {
+        speech = [];
+        for (var all = 0; all < energies.length; all++) speech.push(all);
+    }
+    var total = 0;
+    for (var w = 0; w < words.length; w++) total += words[w].weight;
+    if (!(total > 0)) return [];
+    var marks = [];
+    var cursor = 0;
+    var step = hop / buffer.sampleRate;
+    for (var k = 0; k < words.length; k++) {
+        var at = speech[Math.min(speech.length - 1, Math.floor(cursor))];
+        marks.push({ t: Math.round(at * step * 1000) / 1000, start: words[k].start });
+        cursor += (words[k].weight / total) * speech.length;
+    }
+    return marks;
+}
+
+function refineTtsMarksFromAudio(arrayBuffer, text, key) {
+    var ctx = _ttsAlignContext();
+    if (!ctx || !text || !arrayBuffer) return;
+    var copy = arrayBuffer.slice(0);
+    var done = function(buffer) {
+        var marks = _alignWordsToEnergy(buffer, text);
+        if (!marks || !marks.length) return;
+        if (typeof _applyRefinedSpokenMarks === 'function') _applyRefinedSpokenMarks(key, marks);
+    };
+    try {
+        var pending = ctx.decodeAudioData(copy, done, function() {});
+        if (pending && typeof pending.catch === 'function') pending.catch(function() {});
+    } catch (e) {}
 }

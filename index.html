@@ -168,8 +168,15 @@
                     </div>
                     <label class="settings-row"><input type="checkbox" id="continuous-read" checked><span class="settings-row-text">Ler em sequência (próximas páginas)</span></label>
                     <p class="panel-hint">Só avança quando o áudio da página terminar de verdade (não ao pausar).</p>
-                    <label class="settings-row"><input type="checkbox" id="opt-tts-highlight"><span class="settings-row-text">Destacar trecho lido (sublinhado)</span></label>
-                    <p class="panel-hint">Marca aproximada no PDF do trecho em leitura. Desativada por padrão pois a marcação nem sempre acompanha a voz com precisão.</p>
+                    <label class="settings-row"><input type="checkbox" id="opt-tts-highlight"><span class="settings-row-text">Destacar a palavra lida</span></label>
+                    <p class="panel-hint">Pinta a palavra e uma faixa na linha enquanto a voz lê. Dá para trocar pela linha vermelha ou desligar.</p>
+                    <div class="settings-field">
+                        <span class="settings-field-label">Estilo do destaque</span>
+                        <select id="opt-tts-highlight-style" title="Como marcar a palavra lida">
+                            <option value="band">Faixa e palavra</option>
+                            <option value="line">Linha vermelha</option>
+                        </select>
+                    </div>
                     <label class="settings-row"><input type="checkbox" id="opt-ocr-scan"><span class="settings-row-text">OCR para PDFs escaneados</span></label>
                     <p class="panel-hint">Reconhece texto de PDFs sem camada digital (scans/fotografias). Mais lento na 1ª leitura de cada página. Não afeta PDFs com texto normal.</p>
                 </section>
@@ -700,17 +707,17 @@
      Ao alterar qualquer módulo, incremente o ?v= (ou use o mesmo valor em todos). -->
 <script src="./js/app/core/polyfills.js?v=20261031d"></script>
 <script src="./js/app/core/utils.js?v=20261031d"></script>
-<script src="./js/app/core/state.js?v=20261128b"></script>
+<script src="./js/app/core/state.js?v=20261128e"></script>
 <script src="./js/app/ui/base.js?v=20261031d"></script>
 <script src="./js/app/ui/layout.js?v=20261031d"></script>
-<script src="./js/app/ui/settings.js?v=20261031d"></script>
+<script src="./js/app/ui/settings.js?v=20261128e"></script>
 <script src="./js/app/tts/engine.js?v=20261031d"></script>
 <script src="./js/app/tts/webspeech.js?v=20261128a"></script>
-<script src="./js/app/tts/rate.js?v=20261128d"></script>
-<script src="./js/app/tts/audio-stream.js?v=20261128c"></script>
-<script src="./js/app/tts/playback.js?v=20261128c"></script>
-<script src="./js/app/tts/highlight.js?v=20261102b"></script>
-<script src="./js/app/tts/controls.js?v=20261128c"></script>
+<script src="./js/app/tts/rate.js?v=20261128e"></script>
+<script src="./js/app/tts/audio-stream.js?v=20261128e"></script>
+<script src="./js/app/tts/playback.js?v=20261128e"></script>
+<script src="./js/app/tts/highlight.js?v=20261128e"></script>
+<script src="./js/app/tts/controls.js?v=20261128e"></script>
 <script src="./js/app/features/ocr.js?v=20261102b"></script>
 <script src="./js/app/account/access.js?v=20261031d"></script>
 <script src="./js/app/account/auth-ui.js?v=20261031d"></script>

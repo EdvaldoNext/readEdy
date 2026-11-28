@@ -244,11 +244,12 @@ async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
   const wsUrl = `${WSS_BASE}&ConnectionId=${connId}&Sec-MS-GEC=${secMsGec}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}`;
   const reqId = crypto.randomUUID().replace(/-/g, "");
   const ts = edgeDateString();
-  const speechConfig = `X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`;
+  const speechConfig = `X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"true"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`;
   const ssmlMsg = `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}Z\r\nPath:ssml\r\n\r\n${ssml}`;
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);
     const chunks = [];
+    const rawWords = [];
     let settled = false;
     let audioReceived = false;
     const done = (ok, reason) => {
@@ -256,7 +257,7 @@ async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
       settled = true;
       clearTimeout(timer);
       try { ws.close(); } catch { /* ignore */ }
-      if (ok && chunks.length) resolve(concatChunks(chunks));
+      if (ok && chunks.length) resolve({ audio: concatChunks(chunks), words: alignWords(text, rawWords) });
       else reject(new Error(reason || "Edge WS sem áudio"));
     };
     const timer = setTimeout(() => done(false, "Edge WS timeout"), 22000);
@@ -266,6 +267,7 @@ async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
     });
     ws.addEventListener("message", (event) => {
       if (typeof event.data === "string") {
+        collectEdgeMetadata(event.data, rawWords);
         if (event.data.includes("Path:turn.end")) done(audioReceived, audioReceived ? undefined : "turn.end sem áudio");
         if (/statuscode=40[13]/.test(event.data)) done(false, "Edge 403");
         return;
@@ -320,7 +322,9 @@ async function synthesizeWithFallback(env, text, voice, rate) {
   for (const [name, run] of providers) {
     try {
       const data = await run();
-      if (data && data.length > 100) return data;
+      const audio = data && data.audio ? data.audio : data;
+      const words = data && data.words ? data.words : [];
+      if (audio && audio.length > 100) return { audio, words };
       errors.push(`${name}: empty`);
     } catch (error) {
       errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -334,15 +338,18 @@ export async function handleTts(request, env, url) {
   let text = "";
   let voice = DEFAULT_VOICE;
   let rate = 1;
+  let pack = false;
   if (request.method === "GET") {
     text = (url.searchParams.get("text") || "").trim();
     voice = url.searchParams.get("voice") || DEFAULT_VOICE;
     rate = clampRate(Number(url.searchParams.get("rate") || "1"));
+    pack = url.searchParams.get("pack") === "1";
   } else {
     const body = await request.json();
     text = String(body.text ?? "").trim();
     voice = String(body.voice ?? DEFAULT_VOICE);
     rate = clampRate(Number(body.rate) || 1);
+    pack = body.pack === true;
   }
   const user = await authorize(request, env, url);
   if (!text) throw fail("text is required", 400);
@@ -352,15 +359,65 @@ export async function handleTts(request, env, url) {
     user.id,
     JSON.stringify({ voice, chars: sendText.length }),
   ]).catch((error) => console.warn("[tts-proxy] usage_logs", error));
-  const audio = await synthesizeWithFallback(env, sendText, voice, rate);
-  return new Response(audio, {
+  const synth = await synthesizeWithFallback(env, sendText, voice, rate);
+  const body = pack ? packTtsBody(synth.audio, synth.words) : synth.audio;
+  return new Response(body, {
     status: 200,
     headers: {
       ...CORS,
-      "Content-Type": "audio/mpeg",
-      "Content-Length": String(audio.byteLength),
+      "Content-Type": pack ? "application/octet-stream" : "audio/mpeg",
+      "Content-Length": String(body.byteLength),
       "Cache-Control": "no-store",
       "X-TTS-Engine": "readera-proxy",
     },
   });
+}
+
+function ticksToSec(offset) {
+  if (!Number.isFinite(offset) || offset <= 0) return 0;
+  return offset > 1000 ? offset / 10000000 : offset;
+}
+
+function alignWords(source, raw) {
+  const out = [];
+  let pos = 0;
+  const lower = source.toLowerCase();
+  for (let i = 0; i < raw.length; i++) {
+    const token = String(raw[i].text || "").replace(/\s+/g, " ").trim();
+    if (!token || !Number.isFinite(raw[i].t)) continue;
+    let idx = source.indexOf(token, pos);
+    if (idx < 0) idx = lower.indexOf(token.toLowerCase(), pos);
+    if (idx < 0) continue;
+    out.push({ t: Math.round(raw[i].t * 1000) / 1000, start: idx });
+    pos = idx + token.length;
+  }
+  return out;
+}
+
+function packTtsBody(audio, words) {
+  const payload = new TextEncoder().encode(JSON.stringify({ words: words || [] }));
+  const out = new Uint8Array(8 + payload.length + audio.length);
+  out[0] = 0x52;
+  out[1] = 0x44;
+  out[2] = 0x4d;
+  out[3] = 0x31;
+  new DataView(out.buffer).setUint32(4, payload.length, false);
+  out.set(payload, 8);
+  out.set(audio, 8 + payload.length);
+  return out;
+}
+
+function collectEdgeMetadata(message, raw) {
+  if (message.indexOf("Path:audio.metadata") < 0) return;
+  const sep = message.indexOf("\r\n\r\n");
+  if (sep < 0) return;
+  let meta;
+  try { meta = JSON.parse(message.slice(sep + 4)); } catch { return; }
+  const list = meta.Metadata || [];
+  for (const item of list) {
+    if (!item || item.Type !== "WordBoundary" || !item.Data) continue;
+    const word = item.Data.text && item.Data.text.Text;
+    if (!word) continue;
+    raw.push({ t: ticksToSec(Number(item.Data.Offset)), text: word });
+  }
 }

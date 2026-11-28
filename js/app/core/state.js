@@ -184,6 +184,15 @@ var ttsRewindNeedsRefetch = false;
 
 var TTS_HIGHLIGHT_MS = 110;
 
+/* Tempos reais da voz: { t: segundos, start: índice no texto da página }. */
+var ttsWordMarks = null;
+
+var ttsWordMarksBase = 0;
+
+var ttsPlayToken = 0;
+
+var ttsSpokenPlayKey = null;
+
 var ttsPdfHighlightLast = { start: -1, end: -1 };
 
 var ttsNextPageCache = { pageNum: null, text: '', ranges: [] };

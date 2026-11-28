@@ -43,10 +43,15 @@ var ttsBlobDownloads = {};
 var ttsAudioSwapLock = false;
 
 function _revokeTtsBlobUrl() {
-    if (_ttsBlobUrlCache) {
-        try { URL.revokeObjectURL(_ttsBlobUrlCache); } catch(e) {}
-        _ttsBlobUrlCache = null;
+    if (!_ttsBlobUrlCache) return;
+    var keep = false;
+    Object.keys(ttsSpokenStore).forEach(function(key) {
+        if (ttsSpokenStore[key] && ttsSpokenStore[key].blobUrl === _ttsBlobUrlCache) keep = true;
+    });
+    if (!keep) {
+        try { URL.revokeObjectURL(_ttsBlobUrlCache); } catch (e) {}
     }
+    _ttsBlobUrlCache = null;
 }
 
 function _revokeTtsSeekBlob() {
@@ -74,10 +79,108 @@ function _ttsCacheKey(pageNum, text, voice, rate) {
         + '|' + sendText.length + '|' + sendText.slice(0, 80);
 }
 
+/* Áudio já baixado com a lista de palavras. A pré-busca e o Ouvir compartilham a mesma entrada. */
+var ttsSpokenStore = {};
+
+var ttsSpokenFlight = {};
+
+function _clearSpokenStore() {
+    Object.keys(ttsSpokenStore).forEach(function(key) {
+        var entry = ttsSpokenStore[key];
+        if (entry && entry.blobUrl) {
+            try { URL.revokeObjectURL(entry.blobUrl); } catch (e) {}
+        }
+    });
+    ttsSpokenStore = {};
+    ttsSpokenFlight = {};
+    ttsSpokenPlayKey = null;
+}
+
 function invalidateTtsAudioCache() {
     ttsAudioCache = { pageNum: null, url: null, ready: false, error: false, key: null };
     ttsFetchInflight = null;
     _revokeTtsSeekBlob();
+    _clearSpokenStore();
+}
+
+/* RDM1 + tamanho do JSON + tempos + MP3. Sem o selo, o corpo inteiro é o MP3 de sempre. */
+function _splitSpokenPack(buf) {
+    var bytes = new Uint8Array(buf);
+    if (bytes.length >= 8 && bytes[0] === 0x52 && bytes[1] === 0x44 && bytes[2] === 0x4d && bytes[3] === 0x31) {
+        var len = (bytes[4] << 24) | (bytes[5] << 16) | (bytes[6] << 8) | bytes[7];
+        if (len >= 2 && (8 + len) < bytes.length) {
+            var marks = [];
+            try {
+                var json = new TextDecoder().decode(bytes.subarray(8, 8 + len));
+                var meta = JSON.parse(json);
+                if (meta && meta.words && meta.words.length) marks = meta.words;
+            } catch (e) {}
+            return {
+                audio: bytes.subarray(8 + len),
+                marks: marks
+            };
+        }
+    }
+    return { audio: bytes, marks: [] };
+}
+
+function _audioBytesBuffer(bytes) {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+function _rememberSpoken(key, entry) {
+    ttsSpokenStore[key] = entry;
+    var keys = Object.keys(ttsSpokenStore);
+    for (var i = 0; i < keys.length && keys.length > 3; i++) {
+        if (keys[i] === key || keys[i] === ttsSpokenPlayKey) continue;
+        var old = ttsSpokenStore[keys[i]];
+        var playing = ttsAudioEl && old && (ttsAudioEl.src === old.blobUrl);
+        if (playing) continue;
+        if (old && old.blobUrl) {
+            try { URL.revokeObjectURL(old.blobUrl); } catch (e) {}
+        }
+        delete ttsSpokenStore[keys[i]];
+        keys.splice(i, 1);
+        i--;
+    }
+}
+
+function _applyRefinedSpokenMarks(key, marks) {
+    var entry = ttsSpokenStore[key];
+    if (!entry || (entry.marks && entry.marks.length)) return;
+    entry.marks = marks;
+    if (ttsSpokenPlayKey === key) _setTtsWordMarks(marks, ttsWordMarksBase);
+}
+
+function _loadSpokenAudio(url, key, alignText) {
+    if (ttsSpokenStore[key] && ttsSpokenStore[key].blobUrl) return Promise.resolve(ttsSpokenStore[key]);
+    if (ttsSpokenFlight[key]) return ttsSpokenFlight[key];
+    var flight = fetch(url).then(function(resp) {
+        if (!resp.ok) throw new Error('TTS HTTP ' + resp.status);
+        return resp.arrayBuffer();
+    }).then(function(buf) {
+        var parsed = _splitSpokenPack(buf);
+        if (!parsed.audio || parsed.audio.length < 80) throw new Error('TTS: áudio vazio');
+        var blobUrl = URL.createObjectURL(new Blob([parsed.audio], { type: 'audio/mpeg' }));
+        var entry = { blobUrl: blobUrl, marks: parsed.marks || [] };
+        _rememberSpoken(key, entry);
+        if (!entry.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), alignText, key);
+        delete ttsSpokenFlight[key];
+        return entry;
+    }).catch(function(err) {
+        delete ttsSpokenFlight[key];
+        throw err;
+    });
+    ttsSpokenFlight[key] = flight;
+    return flight;
+}
+
+function _spokenEntryForUrl(url) {
+    var keys = Object.keys(ttsSpokenStore);
+    for (var i = 0; i < keys.length; i++) {
+        if (ttsSpokenStore[keys[i]].blobUrl === url) return { key: keys[i], entry: ttsSpokenStore[keys[i]] };
+    }
+    return null;
 }
 
 function _ensureMainTtsAudioEl() {
@@ -131,7 +234,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
 
     if (ttsAudioCache.pageNum === num && ttsAudioCache.ready && ttsAudioCache.url && ttsAudioCache.key === key) {
         onOk(ttsAudioCache.url);
-        if (ttsAudioCache.url.indexOf('blob:') !== 0) _scheduleFullPageBlob(text, voice, num, key);
+        if (ttsAudioCache.url.indexOf('blob:') !== 0 && !ttsHighlightWanted()) _scheduleFullPageBlob(text, voice, num, key);
         return;
     }
 
@@ -144,7 +247,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
         var streamUrl = _getTtsStreamUrl(text, voice, rate);
         ttsAudioCache = { pageNum: num, url: streamUrl, ready: true, error: false, key: key };
         onOk(streamUrl);
-        _scheduleFullPageBlob(text, voice, num, key);
+        if (!ttsHighlightWanted()) _scheduleFullPageBlob(text, voice, num, key);
         return;
     }
 
@@ -162,6 +265,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
     var batch = ttsFetchInflight;
     if (showBar) showStatusBar('tts');
     var sendText = _ttsSendText(text);
+    var wantPack = ttsHighlightWanted();
     var postHeaders = ReadEdyAuth.authHeaders();
     postHeaders['Content-Type'] = 'application/json';
     fetch(ttsProxyUrl, {
@@ -170,7 +274,8 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
         body: JSON.stringify({
             text: sendText,
             voice: voice || 'pt-BR-FranciscaNeural',
-            rate: TTS_SERVER_RATE
+            rate: TTS_SERVER_RATE,
+            pack: wantPack
         })
     }).then(function(resp) {
         if (ttsFetchInflight !== batch) return null;
@@ -179,12 +284,17 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
                 throw new Error('TTS HTTP ' + resp.status + (t ? ': ' + t.slice(0, 120) : ''));
             });
         }
-        return resp.blob();
-    }).then(function(blob) {
-        if (ttsFetchInflight !== batch) return;
-        if (!blob || blob.size < 80) throw new Error('TTS: áudio vazio');
+        return resp.arrayBuffer();
+    }).then(function(buf) {
+        if (ttsFetchInflight !== batch || !buf) return;
+        var parsed = _splitSpokenPack(buf);
+        if (!parsed.audio || parsed.audio.length < 80) throw new Error('TTS: áudio vazio');
         _revokeTtsBlobUrl();
-        _ttsBlobUrlCache = URL.createObjectURL(blob);
+        _ttsBlobUrlCache = URL.createObjectURL(new Blob([parsed.audio], { type: 'audio/mpeg' }));
+        if (wantPack) {
+            _rememberSpoken(key, { blobUrl: _ttsBlobUrlCache, marks: parsed.marks || [] });
+            if (!parsed.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), sendText, key);
+        }
         _flushTtsFetchInflight(null, _ttsBlobUrlCache, num, key);
     }).catch(function(e) {
         if (ttsFetchInflight !== batch) return;
@@ -201,6 +311,16 @@ function preFetchTtsAudio(num, text) {
     var key = _ttsCacheKey(num, text, voice, rate);
 
     if (ttsAudioCache.pageNum === num && ttsAudioCache.ready && ttsAudioCache.key === key && ttsAudioCache.url) {
+        return;
+    }
+
+    if (ttsHighlightWanted()) {
+        var spokenKey = _ttsCacheKey(num, text, voice, rate);
+        if (_ttsUrlTooLongForGet(text, voice, rate)) {
+            _fetchTtsAudioUrl(text, voice, rate, function() {}, function() {}, num);
+            return;
+        }
+        _loadSpokenAudio(_getTtsStreamUrl(text, voice, TTS_SERVER_RATE) + '&pack=1', spokenKey, _ttsSendText(text));
         return;
     }
 
@@ -327,8 +447,7 @@ function _usePageBlob(charIdx, text) {
 function _setBlobCurrentTime(el, charIdx, text) {
     var duration = el.duration;
     if (!(duration > 0) || !isFinite(duration)) return false;
-    var progress = _ttsProgressFromChar(charIdx, text);
-    var t = progress * duration;
+    var t = _ttsAudioTimeFromChar(charIdx, text, duration);
     if (t < 0) t = 0;
     if (t > duration - 0.05) t = Math.max(0, duration - 0.05);
     try { el.currentTime = t; } catch (e) { return false; }

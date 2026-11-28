@@ -47,9 +47,9 @@ function getTtsPlaybackCharIndex() {
     var len = getTtsPageTextLen();
     if (len <= 0) return 0;
     if (isReading && ttsEngine === 'proxy' && ttsAudioEl && ttsAudioEl.duration > 0) {
-        var progress = ttsAudioEl.currentTime / ttsAudioEl.duration;
         var tmText = (ttsPageCache.pageNum === pageNum && ttsPageCache.text) ? ttsPageCache.text : fullPageText;
-        if (tmText && tmText.length === len) return _ttsCharFromProgress(progress, tmText);
+        if (tmText && tmText.length === len) return _ttsCharFromAudioTime(ttsAudioEl.currentTime, tmText);
+        var progress = ttsAudioEl.currentTime / ttsAudioEl.duration;
         return Math.floor((ttsProxyResumeFrac + progress * (1 - ttsProxyResumeFrac)) * len);
     }
     if (ttsAbsCharEnd > 0) return ttsAbsCharEnd;
@@ -185,8 +185,7 @@ function seekLoadedProxyAudio(charIdx, text) {
     if (!(duration > 0) || !isFinite(duration)) return false;
     var base = (ttsProxyCharOffset > 0 && ttsProxyCharOffset < text.length) ? ttsProxyCharOffset : 0;
     if (charIdx < base) return false;
-    var progress = _ttsProgressFromChar(charIdx, text);
-    var t = progress * duration;
+    var t = _ttsAudioTimeFromChar(charIdx, text, duration);
     if (t < 0) t = 0;
     if (t > duration - 0.05) t = Math.max(0, duration - 0.05);
     try { ttsAudioEl.currentTime = t; } catch (e) { return false; }
@@ -335,7 +334,7 @@ function pauseTTS() {
         if (lenP > 0) {
             var fracP = Math.max(0, Math.min(1, ttsAudioEl.currentTime / ttsAudioEl.duration));
             var textP = fullPageText.length ? fullPageText : (ttsPageCache.text || '');
-            var charP = _ttsCharFromProgress(fracP, textP);
+            var charP = _ttsCharFromAudioTime(ttsAudioEl.currentTime, textP);
             ttsAbsCharEnd = charP;
             ttsResumeCharOffset = charP;
             ttsResumePageNum = pageNum;
@@ -361,8 +360,12 @@ function pauseTTS() {
 
 function stopTTS(opts) {
     const resetBookmark = !opts || opts.resetBookmark !== false;
+    ttsPlayToken++;
     ttsStopRequested = true;
     isReading = false;
+    ttsWordMarks = null;
+    ttsSpokenPlayKey = null;
+    stopTtsHighlightLoop();
     currentUtterance = null;
     /* Proxy */
     stopTtsProxyWatchdog();

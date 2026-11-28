@@ -411,12 +411,82 @@ function clearSpanWordMarks(el) {
     }
 }
 
+function clearLineMarks() {
+    var nodes = document.querySelectorAll('#pdf-render-area .tts-line-mark');
+    for (var i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+    }
+}
+
 function clearPdfHighlight() {
     ttsPdfHighlightLast = { start: -1, end: -1 };
+    clearLineMarks();
     if (!pdfTextLayerSpans) return;
     Object.keys(pdfTextLayerSpans).forEach(function(k) {
         clearSpanWordMarks(pdfTextLayerSpans[k]);
     });
+}
+
+function spanMetrics(span) {
+    return {
+        span: span,
+        left: parseFloat(span.style.left) || 0,
+        top: parseFloat(span.style.top) || 0,
+        width: parseFloat(span.style.width) || 0,
+        height: parseFloat(span.style.fontSize) || 12
+    };
+}
+
+/* Faixa atrás da linha da palavra falada. Colunas distantes não entram na mesma faixa. */
+function placeLineBand(activeSpan) {
+    var layer = activeSpan.parentNode;
+    if (!layer) return;
+    var box = spanMetrics(activeSpan);
+    var nodes = layer.querySelectorAll('span[data-item-index]');
+    var line = [];
+    for (var i = 0; i < nodes.length; i++) {
+        var metrics = spanMetrics(nodes[i]);
+        var sameBase = Math.abs((metrics.top + metrics.height) - (box.top + box.height)) <= Math.max(4, box.height * 0.45);
+        if (sameBase) line.push(metrics);
+    }
+    if (!line.length) line.push(box);
+    line.sort(function(a, b) { return a.left - b.left; });
+    var clusters = [];
+    var cur = [];
+    for (var j = 0; j < line.length; j++) {
+        var prev = cur.length ? cur[cur.length - 1] : null;
+        var gap = prev ? line[j].left - (prev.left + prev.width) : 0;
+        if (prev && gap > box.height * 1.8) {
+            clusters.push(cur);
+            cur = [];
+        }
+        cur.push(line[j]);
+    }
+    if (cur.length) clusters.push(cur);
+    var chosen = clusters[0];
+    for (var c = 0; c < clusters.length; c++) {
+        for (var k = 0; k < clusters[c].length; k++) {
+            if (clusters[c][k].span === activeSpan) chosen = clusters[c];
+        }
+    }
+    var minL = chosen[0].left;
+    var minT = chosen[0].top;
+    var maxR = 0;
+    var maxB = 0;
+    for (var n = 0; n < chosen.length; n++) {
+        var item = chosen[n];
+        if (item.left < minL) minL = item.left;
+        if (item.top < minT) minT = item.top;
+        if (item.left + item.width > maxR) maxR = item.left + item.width;
+        if (item.top + item.height > maxB) maxB = item.top + item.height;
+    }
+    var band = document.createElement('div');
+    band.className = 'tts-line-mark';
+    band.style.left = (minL - 2) + 'px';
+    band.style.top = (minT - 1) + 'px';
+    band.style.width = Math.max(8, maxR - minL + 4) + 'px';
+    band.style.height = Math.max(8, maxB - minT + 2) + 'px';
+    layer.insertBefore(band, layer.firstChild);
 }
 
 function placeWordMark(span, leftPct, widthPct) {
@@ -459,6 +529,7 @@ function updatePdfReadHighlight(charIndex) {
     Object.keys(pdfTextLayerSpans).forEach(function(k) {
         clearSpanWordMarks(pdfTextLayerSpans[k]);
     });
+    clearLineMarks();
 
     Object.keys(byItem).forEach(function(key) {
         var span = pdfTextLayerSpans[key];
@@ -486,6 +557,13 @@ function updatePdfReadHighlight(charIndex) {
             acc += weights[j];
         }
     });
+    if (ttsHighlightStyle() === 'band') {
+        var bandSpan = null;
+        Object.keys(byItem).forEach(function(key) {
+            if (!bandSpan && pdfTextLayerSpans[key]) bandSpan = pdfTextLayerSpans[key];
+        });
+        if (bandSpan) placeLineBand(bandSpan);
+    }
 }
 
 /* scrollIntoView com opções não é suportado em Safari < 15.4 — usar try/catch */
@@ -538,6 +616,7 @@ function buildPdfTextLayer(viewport, textContent, textLayerDiv) {
         span.style.fontFamily = 'sans-serif';
         span.style.width = spanW + 'px';
         span.style.minWidth = spanW + 'px';
+        span.style.height = fontHeight + 'px';
         if (Math.abs(angle) > 0.003) span.style.transform = 'rotate(' + angle + 'rad)';
         textLayerDiv.appendChild(span);
         spans[idx] = span;
@@ -548,9 +627,13 @@ function buildPdfTextLayer(viewport, textContent, textLayerDiv) {
 function updateHighlight(charIndex, charLength) {
     var hlEl = document.getElementById('opt-tts-highlight');
     if (hlEl && !hlEl.checked) {
-        clearPdfHighlight();
+        if (ttsPdfHighlightLast.start !== -1) clearPdfHighlight();
         return;
     }
+    var band = ttsHighlightStyle() === 'band';
+    document.body.classList.toggle('tts-hl-band', band);
+    document.body.classList.toggle('tts-hl-line', !band);
+    var before = ttsPdfHighlightLast.start;
     updatePdfReadHighlight(charIndex, charLength);
-    if (isReading) scrollTtsHighlightIntoView();
+    if (isReading && ttsPdfHighlightLast.start !== before) scrollTtsHighlightIntoView();
 }
