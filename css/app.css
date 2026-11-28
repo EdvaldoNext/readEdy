@@ -120,7 +120,7 @@
         .text-layer .tts-line-mark {
             position: absolute;
             border-radius: 3px;
-            background: rgba(120, 120, 120, 0.16);
+            background: rgba(120, 120, 120, 0.08);
             pointer-events: none;
         }
         .text-layer .tts-word-mark {
@@ -128,14 +128,14 @@
             top: 0;
             height: 100%;
             border-radius: 2px;
-            background: rgba(255, 214, 64, 0.72);
+            background: rgba(255, 214, 64, 0.34);
             pointer-events: none;
             white-space: normal;
             min-width: 6px;
         }
-        body.dark .text-layer .tts-line-mark { background: rgba(255, 236, 179, 0.16); }
-        body.dark .text-layer .tts-word-mark { background: rgba(255, 213, 79, 0.55); }
-        body.tts-paused .text-layer .tts-word-mark { background: rgba(255, 167, 38, 0.82); }
+        body.dark .text-layer .tts-line-mark { background: rgba(255, 236, 179, 0.1); }
+        body.dark .text-layer .tts-word-mark { background: rgba(255, 213, 79, 0.28); }
+        body.tts-paused .text-layer .tts-word-mark { background: rgba(255, 167, 38, 0.4); }
         body.tts-hl-line .text-layer .tts-line-mark { display: none; }
         body.tts-hl-line .text-layer .tts-word-mark {
             top: auto;
