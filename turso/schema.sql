@@ -138,6 +138,19 @@ CREATE TABLE billing_events (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE admin_reveal_grants (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE admin_reveal_attempts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE billing_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,

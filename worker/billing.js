@@ -1,3 +1,4 @@
+import { isPanelAdmin } from "./admin-access.js";
 import { userFromRequest } from "./auth.js";
 import { execute, many, one } from "./db.js";
 import { appBase, bearer, fail, hmacHex, json, nowIso, parseJson, readJson, secret, timingSafeEqual } from "./http.js";
@@ -430,7 +431,7 @@ export async function handleAdminStorage(request, env) {
   if (request.method !== "GET") throw fail("Method not allowed", 405);
   const user = await userFromRequest(request, env);
   if (!user) throw fail("Unauthorized", 401);
-  if (parseJson(user.app_metadata, {}).role !== "admin") throw fail("Forbidden", 403);
+  if (!isPanelAdmin(user)) throw fail("Forbidden", 403);
   const docs = await many(env, "SELECT user_id, bytes FROM documents");
   const perUserMap = new Map();
   let totalBytes = 0;

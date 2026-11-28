@@ -3,7 +3,9 @@
     var client = null;
     var accountRows = [];
     var activeFilter = 'all';
+    var emailsRevealed = false;
     var GRACE_MS = 3 * 86400000;
+    var PANEL_EMAIL = 'edvaldomil@gmail.com';
 
     function $(id) { return document.getElementById(id); }
 
@@ -15,7 +17,67 @@
 
     function isAdminUser(user) {
         if (!user) return false;
-        return (user.app_metadata || {}).role === 'admin';
+        var email = String(user.email || '').trim().toLowerCase();
+        return email === PANEL_EMAIL && (user.app_metadata || {}).role === 'admin';
+    }
+
+    function maskEmail(email) {
+        var value = String(email || '').trim();
+        if (!value || value.indexOf('•') !== -1) return value || '—';
+        var at = value.indexOf('@');
+        if (at <= 0) return '••••';
+        var name = value.slice(0, at);
+        var domain = value.slice(at + 1);
+        var dot = domain.lastIndexOf('.');
+        var host = dot > 0 ? domain.slice(0, dot) : domain;
+        var tld = dot > 0 ? domain.slice(dot) : '';
+        return name.slice(0, 1) + '•••@' + (host.slice(0, 1) || '•') + '•••' + tld;
+    }
+
+    function shownEmail(row) {
+        var email = row.email || '';
+        if (emailsRevealed) return email || row.display_name || '—';
+        if (email.indexOf('@') !== -1) return maskEmail(email);
+        if (email) return email;
+        return '••••';
+    }
+
+    function shownName(row) {
+        var name = row.display_name || '';
+        if (!name || name === row.email) return '';
+        if (!emailsRevealed && name.indexOf('@') !== -1) return maskEmail(name);
+        return name;
+    }
+
+    function setRevealUi() {
+        var btn = $('admin-reveal-toggle');
+        if (!btn) return;
+        btn.classList.toggle('is-open', emailsRevealed);
+        btn.setAttribute('aria-pressed', emailsRevealed ? 'true' : 'false');
+        btn.setAttribute('aria-label', emailsRevealed ? 'Ocultar e-mails' : 'Mostrar e-mails');
+    }
+
+    function revealRequest(path, body) {
+        var cfg = window.READERA_SUPABASE || {};
+        var headers = {
+            apikey: cfg.anonKey || '',
+            Authorization: 'Bearer ' + (ReadEdyAuth.getAccessToken() || ''),
+            'Content-Type': 'application/json'
+        };
+        if (window.ReadEdyAdminReveal) headers['X-Admin-Reveal'] = window.ReadEdyAdminReveal;
+        return fetch(String(cfg.url || '').replace(/\/$/, '') + path, {
+            method: 'POST',
+            headers: headers,
+            body: body || '{}'
+        }).then(function(res) {
+            return res.json().catch(function() { return {}; }).then(function(data) {
+                if (!res.ok) {
+                    var message = data && (data.error && data.error.message || data.error);
+                    throw new Error(typeof message === 'string' ? message : 'Não consegui conferir a senha.');
+                }
+                return data;
+            });
+        });
     }
 
     function setMsg(text) {
@@ -198,7 +260,7 @@
         tbody.innerHTML = '';
         (rows || []).forEach(function(r) {
             var tr = document.createElement('tr');
-            tr.appendChild(textCell(r.email || r.display_name || '—'));
+            tr.appendChild(textCell(shownEmail(r)));
             tr.appendChild(textCell(planLabel(r)));
             tr.appendChild(textCell((r.pdf_count || 0) + '/' + (r.max_pdfs_limit || '—')));
             tr.appendChild(textCell(formatMb(r.bytes_used)));
@@ -283,12 +345,13 @@
             var person = document.createElement('td');
             var email = document.createElement('div');
             email.className = 'admin-person-email';
-            email.textContent = row.email || row.display_name || '—';
+            email.textContent = shownEmail(row);
             person.appendChild(email);
-            if (row.display_name && row.email && row.display_name !== row.email) {
+            var personName = shownName(row);
+            if (personName) {
                 var name = document.createElement('div');
                 name.className = 'admin-person-name';
-                name.textContent = row.display_name;
+                name.textContent = personName;
                 person.appendChild(name);
             }
             var badge = document.createElement('td');
@@ -468,7 +531,40 @@
                 .catch(function(err) { setMsg(err.message || String(err)); });
         });
         $('admin-btn-signout').addEventListener('click', function() {
+            window.ReadEdyAdminReveal = '';
+            emailsRevealed = false;
             ReadEdyAuth.signOut();
+        });
+        $('admin-reveal-toggle').addEventListener('click', function() {
+            if (emailsRevealed) {
+                concealEmails();
+                return;
+            }
+            var box = $('admin-reveal-box');
+            var opening = box.classList.contains('hidden');
+            show(box, opening);
+            $('admin-reveal-msg').textContent = '';
+            if (opening) $('admin-reveal-password').focus();
+        });
+        $('admin-reveal-box').addEventListener('submit', function(e) {
+            e.preventDefault();
+            var input = $('admin-reveal-password');
+            var msg = $('admin-reveal-msg');
+            msg.textContent = 'Conferindo...';
+            revealRequest('/v1/admin/reveal', JSON.stringify({ password: input.value }))
+                .then(function(data) {
+                    input.value = '';
+                    msg.textContent = '';
+                    window.ReadEdyAdminReveal = data.token || '';
+                    emailsRevealed = true;
+                    setRevealUi();
+                    show($('admin-reveal-box'), false);
+                    loadDashboard();
+                })
+                .catch(function(err) {
+                    input.value = '';
+                    msg.textContent = err.message || 'Senha incorreta';
+                });
         });
         $('admin-people-search').addEventListener('input', renderPeople);
         var filters = document.querySelectorAll('#admin-dashboard [data-filter]');
@@ -490,10 +586,28 @@
         if (closeBtn) closeBtn.addEventListener('click', closeMobileNav);
         if (backdrop) backdrop.addEventListener('click', closeMobileNav);
         document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && document.body.classList.contains('mobile-nav-open')) closeMobileNav();
+            if (e.key !== 'Escape') return;
+            var box = $('admin-reveal-box');
+            if (box && !box.classList.contains('hidden')) {
+                show(box, false);
+                return;
+            }
+            if (document.body.classList.contains('mobile-nav-open')) closeMobileNav();
         });
     }
 
+    function concealEmails() {
+        var pending = window.ReadEdyAdminReveal
+            ? revealRequest('/v1/admin/conceal', '{}').catch(function() {})
+            : Promise.resolve();
+        window.ReadEdyAdminReveal = '';
+        emailsRevealed = false;
+        setRevealUi();
+        show($('admin-reveal-box'), false);
+        pending.then(function() { loadDashboard(); });
+    }
+
+    window.ReadEdyAdminMask = '1';
     client = initClient();
     if (!client) return;
     bindUi();

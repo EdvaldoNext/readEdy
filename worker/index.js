@@ -1,6 +1,7 @@
 import { handleAuth } from "./auth.js";
 import { handleAdminStorage, handleBilling, handleVisit } from "./billing.js";
 import { CORS, json } from "./http.js";
+import { handleAdminConceal, handleAdminReveal } from "./admin-reveal.js";
 import { handleQuery } from "./query.js";
 import { handleStorage } from "./storage.js";
 import { handleTts } from "./tts.js";
@@ -16,6 +17,8 @@ export default {
       if (path === "/health") return json({ ok: true, service: "readedy-api" });
       if (path.startsWith("/auth/")) return await handleAuth(request, env, url);
       if (path === "/v1/query") return await handleQuery(request, env);
+      if (path === "/v1/admin/reveal") return await handleAdminReveal(request, env);
+      if (path === "/v1/admin/conceal") return await handleAdminConceal(request, env);
       if (path.startsWith("/storage/")) return await handleStorage(request, env, url);
       if (path === "/functions/v1/create-subscription") return await handleBilling(request, env, "create");
       if (path === "/functions/v1/link-subscription") return await handleBilling(request, env, "link");

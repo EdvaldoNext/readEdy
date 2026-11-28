@@ -256,6 +256,65 @@ button.admin-stat.is-selected {
     white-space: nowrap;
 }
 
+.admin-reveal { position: relative; }
+
+.admin-eye {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--home-border, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    background: rgba(255,255,255,0.04);
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.admin-eye .ico { width: 22px; height: 22px; }
+.admin-eye-open { display: none; }
+.admin-eye.is-open .admin-eye-open { display: inline-block; }
+.admin-eye.is-open .admin-eye-shut { display: none; }
+
+.admin-reveal-box {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    width: min(280px, 80vw);
+    padding: 14px;
+    border-radius: 14px;
+    background: #1a1d26;
+    border: 1px solid var(--home-border, rgba(255,255,255,0.08));
+    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+}
+
+.admin-reveal-box label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 0.82rem;
+}
+
+.admin-reveal-box input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--home-border, rgba(255,255,255,0.08));
+    background: rgba(255,255,255,0.04);
+    color: inherit;
+    font: inherit;
+}
+
+.admin-reveal-msg {
+    min-height: 1.2em;
+    margin: 8px 0 0;
+    font-size: 0.8rem;
+    color: #ffb4b4;
+}
+
 @media (max-width: 1023px) {
     .admin-account-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .admin-main { padding: 16px 12px 32px; }

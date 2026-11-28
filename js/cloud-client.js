@@ -91,6 +91,8 @@ window.ReadEdyCloud = (function() {
             headers.apikey = anonKey || '';
             var token = session && session.access_token ? session.access_token : (anonKey || '');
             headers.Authorization = 'Bearer ' + token;
+            if (window.ReadEdyAdminReveal) headers['X-Admin-Reveal'] = window.ReadEdyAdminReveal;
+            if (window.ReadEdyAdminMask) headers['X-Admin-Mask'] = '1';
             return headers;
         }
 

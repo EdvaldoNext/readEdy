@@ -1,7 +1,7 @@
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-signature, x-request-id",
+    "authorization, x-client-info, apikey, content-type, x-signature, x-request-id, x-admin-reveal, x-admin-mask",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 };
 

@@ -1,3 +1,5 @@
+import { isPanelAdmin } from "./admin-access.js";
+import { emailsUnlocked, maskAccountRows } from "./admin-reveal.js";
 import { isSubscriptionActive, userFromRequest } from "./auth.js";
 import { execute, many, one } from "./db.js";
 import { fail, json, parseJson, readJson } from "./http.js";
@@ -323,7 +325,7 @@ export async function handleQuery(request, env) {
   const body = await readJson(request);
   const user = await userFromRequest(request, env);
   if (ADMIN_VIEWS.has(body.table)) {
-    if (!user || !isAdmin(user)) throw fail("Forbidden", 403);
+    if (!user || !isPanelAdmin(user)) throw fail("Forbidden", 403);
     if (body.action !== "select") throw fail("Operação não permitida", 403);
     const args = [];
     let sql = body.table === "admin_user_storage"
@@ -331,7 +333,12 @@ export async function handleQuery(request, env) {
       : `SELECT * FROM ${body.table}`;
     sql += " LIMIT ?";
     args.push(limitOf(body.limit));
-    return json(finish(await many(env, sql, args), body.mode));
+    const result = finish(await many(env, sql, args), body.mode);
+    const hideEmails = request.headers.get("x-admin-mask") === "1";
+    if (hideEmails && body.table === "admin_user_storage" && Array.isArray(result.data) && !(await emailsUnlocked(request, env, user))) {
+      result.data = maskAccountRows(result.data);
+    }
+    return json(result);
   }
   if (!user) return json({ data: null, error: { message: "Faça login para usar a nuvem" } }, 401);
   try {
