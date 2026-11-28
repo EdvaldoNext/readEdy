@@ -36,6 +36,9 @@ function updateAccountUi() {
         if (!readeraSb) subEl.textContent = 'Nuvem desligada (sem config.js)';
         else if (!loggedIn) subEl.textContent = 'Entre com e-mail ou Google para continuar';
         else if (isAdminUser) subEl.textContent = 'Nuvem ligada · acesso vitalício';
+        else if (active && window.ReadEdyBilling.getStatus() && ReadEdyBilling.getStatus().status === 'trialing') {
+            subEl.textContent = 'Teste grátis do Básico até ' + trialEndLabel();
+        }
         else if (active) subEl.textContent = 'Nuvem ligada · sessão ativa';
         else if (needsLink) subEl.textContent = 'Pagamento recebido — vincule com Google';
         else if (loggedIn && window.ReadEdyBilling && ReadEdyBilling.getCheckoutToken()) {
@@ -93,11 +96,15 @@ function updateAccountUi() {
     }
     var leadText = document.getElementById('home-auth-lead-text');
     if (leadText) {
+        var trialOver = loggedIn && window.ReadEdyBilling && ReadEdyBilling.getStatus()
+            && ReadEdyBilling.getStatus().status === 'trialing' && !active;
         leadText.textContent = isAdminUser
             ? 'Conta com acesso vitalício. Você já pode usar o ReadEdy.'
-            : (loggedIn
-                ? 'Conta criada. Pague um plano para liberar o uso do ReadEdy.'
-                : 'Entre com suas credenciais para acessar');
+            : (trialOver
+                ? 'Seu teste de 7 dias acabou. Escolha um plano para continuar.'
+                : (loggedIn
+                    ? 'Conta criada. Pague um plano para liberar o uso do ReadEdy.'
+                    : 'Crie a conta e use o Básico grátis por 7 dias.'));
     }
     var signoutLogged = document.getElementById('home-btn-signout-logged');
     if (signoutLogged) {
@@ -109,6 +116,16 @@ function updateAccountUi() {
         if (loggedIn && !needsLink && passwordFormMode !== 'recovery' && passwordFormMode !== 'change') changeGuest.classList.remove('hidden');
         else changeGuest.classList.add('hidden');
     }
+}
+
+function trialEndLabel() {
+    var st = window.ReadEdyBilling && ReadEdyBilling.getStatus && ReadEdyBilling.getStatus();
+    var end = st && (st.trial_ends_at || st.current_period_end);
+    var date = end ? new Date(end) : null;
+    if (!date || isNaN(date.getTime())) return '7 dias';
+    var dd = date.getDate() < 10 ? '0' + date.getDate() : String(date.getDate());
+    var mm = date.getMonth() < 9 ? '0' + (date.getMonth() + 1) : String(date.getMonth() + 1);
+    return dd + '/' + mm;
 }
 
 var signupMode = 'signup';

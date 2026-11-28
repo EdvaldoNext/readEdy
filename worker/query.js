@@ -1,4 +1,4 @@
-import { userFromRequest } from "./auth.js";
+import { isSubscriptionActive, userFromRequest } from "./auth.js";
 import { execute, many, one } from "./db.js";
 import { fail, json, parseJson, readJson } from "./http.js";
 
@@ -26,6 +26,38 @@ const USER_TABLES = {
     insert: ["event_type", "metadata"],
   },
 };
+
+const ADMIN_ACCOUNT_SQL = `
+SELECT
+  p.id AS user_id,
+  p.email,
+  p.display_name,
+  COALESCE(pl.name, 'Sem plano') AS plan_name,
+  COALESCE(pl.slug, '') AS plan_slug,
+  COALESCE(sub.status, 'none') AS subscription_status,
+  COALESCE(pl.storage_mb, 0) AS storage_mb_limit,
+  COALESCE(pl.max_pdfs, 0) AS max_pdfs_limit,
+  COALESCE(doc_stats.pdf_count, 0) AS pdf_count,
+  COALESCE(doc_stats.bytes_used, 0) AS bytes_used,
+  p.created_at AS joined_at,
+  sub.current_period_end AS period_end,
+  sub.trial_ends_at AS trial_ends_at,
+  sub.created_at AS subscription_started,
+  sub.canceled_at AS canceled_at
+FROM profiles p
+LEFT JOIN subscriptions sub ON sub.id = (
+  SELECT s.id FROM subscriptions s
+  WHERE s.user_id = p.id
+  ORDER BY s.created_at DESC
+  LIMIT 1
+)
+LEFT JOIN plans pl ON pl.id = sub.plan_id
+LEFT JOIN (
+  SELECT user_id, COUNT(*) AS pdf_count, COALESCE(SUM(bytes), 0) AS bytes_used
+  FROM documents
+  GROUP BY user_id
+) doc_stats ON doc_stats.user_id = p.id
+`;
 
 const ADMIN_VIEWS = new Set([
   "admin_visits_daily",
@@ -99,10 +131,14 @@ async function planLimits(env, userId) {
     `SELECT p.max_pdfs, p.storage_mb
      FROM subscriptions s
      JOIN plans p ON p.id = s.plan_id
-     WHERE s.user_id = ? AND s.status IN ('pending', 'active', 'past_due')
+     WHERE s.user_id = ?
+       AND (
+         s.status IN ('pending', 'active', 'past_due')
+         OR (s.status = 'trialing' AND s.trial_ends_at > ?)
+       )
      ORDER BY s.created_at DESC
      LIMIT 1`,
-    [userId],
+    [userId, new Date().toISOString()],
   );
   const maxPdfs = row && row.max_pdfs ? Number(row.max_pdfs) : 3;
   const maxMb = row && row.storage_mb ? Number(row.storage_mb) : 45;
@@ -111,6 +147,7 @@ async function planLimits(env, userId) {
 
 export async function assertUploadQuota(env, user, extraBytes) {
   if (isAdmin(user)) return;
+  if (!(await isSubscriptionActive(env, user))) throw fail("Assinatura inativa", 402);
   const userId = user && user.id;
   if (!userId) throw fail("Unauthorized", 401);
   const rows = await many(env, "SELECT bytes FROM documents WHERE user_id = ?", [userId]);
@@ -289,7 +326,9 @@ export async function handleQuery(request, env) {
     if (!user || !isAdmin(user)) throw fail("Forbidden", 403);
     if (body.action !== "select") throw fail("Operação não permitida", 403);
     const args = [];
-    let sql = `SELECT * FROM ${body.table}`;
+    let sql = body.table === "admin_user_storage"
+      ? ADMIN_ACCOUNT_SQL
+      : `SELECT * FROM ${body.table}`;
     sql += " LIMIT ?";
     args.push(limitOf(body.limit));
     return json(finish(await many(env, sql, args), body.mode));

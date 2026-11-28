@@ -331,7 +331,11 @@ SELECT
   COALESCE(pl.max_pdfs, 0) AS max_pdfs_limit,
   COALESCE(doc_stats.pdf_count, 0) AS pdf_count,
   COALESCE(doc_stats.bytes_used, 0) AS bytes_used,
-  p.created_at AS joined_at
+  p.created_at AS joined_at,
+  sub.current_period_end AS period_end,
+  sub.trial_ends_at AS trial_ends_at,
+  sub.created_at AS subscription_started,
+  sub.canceled_at AS canceled_at
 FROM profiles p
 LEFT JOIN subscriptions sub ON sub.id = (
   SELECT s.id FROM subscriptions s

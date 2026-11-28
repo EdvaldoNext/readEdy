@@ -42,6 +42,10 @@ window.ReadEdyBilling = (function() {
     function isActive() {
         if (window.ReadEdyAuth && ReadEdyAuth.isAdmin && ReadEdyAuth.isAdmin()) return true;
         if (!status) return false;
+        if (status.status === 'trialing') {
+            var trialEnd = status.trial_ends_at || status.current_period_end;
+            return !!trialEnd && new Date(trialEnd).getTime() > Date.now();
+        }
         if (status.status !== 'active' && status.status !== 'past_due') return false;
         var end = status.current_period_end;
         if (!end) return status.status === 'active';
@@ -52,6 +56,7 @@ window.ReadEdyBilling = (function() {
     function planLabel() {
         if (window.ReadEdyAuth && ReadEdyAuth.isAdmin && ReadEdyAuth.isAdmin()) return 'Vitalício';
         if (!status) return 'Sem plano';
+        if (status.status === 'trialing' && status.plan && status.plan.name) return status.plan.name + ' (teste)';
         if (status.plan && status.plan.name) return status.plan.name;
         return status.status || 'Sem plano';
     }
@@ -94,7 +99,7 @@ window.ReadEdyBilling = (function() {
         return client.from('subscriptions')
             .select('id, status, current_period_end, trial_ends_at, plan:plans(slug, name, price_brl, billing_interval, storage_mb, max_pdfs)')
             .eq('user_id', ReadEdyAuth.getUserId())
-            .in('status', ['pending', 'active', 'past_due'])
+            .in('status', ['pending', 'trialing', 'active', 'past_due'])
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle()

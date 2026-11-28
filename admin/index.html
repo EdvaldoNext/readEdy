@@ -6,16 +6,19 @@
     <meta name="theme-color" content="#12141c">
     <title>ReadEdy Admin</title>
     <link rel="stylesheet" href="/css/app.css?v=20260824a">
-    <link rel="stylesheet" href="/admin/css/admin.css?v=20260824a">
+    <link rel="stylesheet" href="/admin/css/admin.css?v=20261128a">
     <script src="/js/cloud-client.js?v=20261031a"></script>
     <script src="/config.js?v=20261031b"></script>
 </head>
 <body class="admin-body">
     <div id="app-container" class="app-layout admin-layout">
-        <aside class="app-sidebar admin-sidebar" aria-label="Admin">
+        <aside id="app-sidebar" class="app-sidebar admin-sidebar" aria-label="Admin">
             <div class="sidebar-brand">
                 <img class="sidebar-brand-icon" src="/docs/mockups/favicon-logo.png" alt="" width="36" height="36">
                 <span class="sidebar-brand-text">ReadEdy</span>
+                <button type="button" class="sidebar-close-btn" id="admin-menu-close" aria-label="Fechar menu">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
             </div>
             <nav class="sidebar-nav">
                 <a class="sidebar-nav-item" href="/">← Voltar ao app</a>
@@ -23,8 +26,13 @@
             </nav>
         </aside>
 
+        <div class="mobile-nav-backdrop" id="admin-nav-backdrop" aria-hidden="true"></div>
+
         <div class="app-shell">
             <header class="app-topbar admin-topbar">
+                <button type="button" class="topbar-menu-btn" id="admin-menu-open" aria-label="Abrir menu" aria-expanded="false" aria-controls="app-sidebar">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
                 <h1 class="admin-page-title">Painel administrativo</h1>
                 <div id="admin-user-bar" class="admin-user-bar hidden">
                     <span id="admin-user-email"></span>
@@ -45,43 +53,100 @@
                 </section>
 
                 <div id="admin-dashboard" class="hidden">
-                    <div class="admin-grid">
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Visitas hoje</h3>
-                            <p id="stat-visits-today" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Visitas este mês</h3>
-                            <p id="stat-visits-month" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Visitantes únicos (7d)</h3>
-                            <p id="stat-unique-7d" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Clientes ativos</h3>
-                            <p id="stat-active-clients" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Inativos / sem pagamento</h3>
-                            <p id="stat-inactive-clients" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Novos clientes (7d)</h3>
-                            <p id="stat-new-clients" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">MRR estimado (R$)</h3>
-                            <p id="stat-mrr" class="admin-stat-value">—</p>
-                        </article>
-                        <article class="home-continue-card admin-stat">
-                            <h3 class="home-card-label">Armazenamento</h3>
-                            <p id="stat-storage" class="admin-stat-value">—</p>
-                        </article>
-                    </div>
+                    <p id="admin-load-error" class="admin-load-error" role="alert"></p>
 
-                    <section class="home-continue-card admin-card">
-                        <h2 class="home-section-label">Acessos por dia</h2>
+                    <section class="admin-block" aria-labelledby="admin-accounts-title">
+                        <h2 id="admin-accounts-title" class="home-section-label">Contas <span id="admin-account-total" class="admin-total"></span></h2>
+                        <div class="admin-grid admin-account-grid">
+                            <button type="button" class="home-continue-card admin-stat" data-filter="active" aria-pressed="false">
+                                <h3 class="home-card-label">Ativas</h3>
+                                <p id="stat-active-clients" class="admin-stat-value">—</p>
+                                <p class="admin-stat-hint">Plano válido agora</p>
+                            </button>
+                            <button type="button" class="home-continue-card admin-stat" data-filter="basic" aria-pressed="false">
+                                <h3 class="home-card-label">Básico</h3>
+                                <p id="stat-basic" class="admin-stat-value">—</p>
+                                <p class="admin-stat-hint">Com o plano básico</p>
+                            </button>
+                            <button type="button" class="home-continue-card admin-stat" data-filter="premium" aria-pressed="false">
+                                <h3 class="home-card-label">Premium</h3>
+                                <p id="stat-premium" class="admin-stat-value">—</p>
+                                <p class="admin-stat-hint">Com o plano premium</p>
+                            </button>
+                            <button type="button" class="home-continue-card admin-stat" data-filter="never" aria-pressed="false">
+                                <h3 class="home-card-label">Não ativaram</h3>
+                                <p id="stat-never" class="admin-stat-value">—</p>
+                                <p class="admin-stat-hint">Cadastro sem pagamento</p>
+                            </button>
+                            <button type="button" class="home-continue-card admin-stat" data-filter="ended" aria-pressed="false">
+                                <h3 class="home-card-label">Não estão mais ativas</h3>
+                                <p id="stat-ended" class="admin-stat-value">—</p>
+                                <p class="admin-stat-hint">Expirou ou cancelou</p>
+                            </button>
+                        </div>
+                    </section>
+
+                    <section id="admin-people" class="home-continue-card admin-card" aria-labelledby="admin-people-title">
+                        <h2 id="admin-people-title" class="home-section-label">Pessoas <span id="admin-people-count" class="admin-total"></span></h2>
+                        <label class="admin-search-label" for="admin-people-search">Buscar por e-mail</label>
+                        <input type="search" id="admin-people-search" class="admin-search" placeholder="Buscar por e-mail" autocomplete="off">
+                        <div class="admin-filters" role="group" aria-label="Filtrar pessoas">
+                            <button type="button" class="admin-filter is-selected" data-filter="all" aria-pressed="true">Todos</button>
+                            <button type="button" class="admin-filter" data-filter="active" aria-pressed="false">Ativas</button>
+                            <button type="button" class="admin-filter" data-filter="basic" aria-pressed="false">Básico</button>
+                            <button type="button" class="admin-filter" data-filter="premium" aria-pressed="false">Premium</button>
+                            <button type="button" class="admin-filter" data-filter="never" aria-pressed="false">Não ativaram</button>
+                            <button type="button" class="admin-filter" data-filter="pending" aria-pressed="false">Aguardando pagamento</button>
+                            <button type="button" class="admin-filter" data-filter="ended" aria-pressed="false">Não estão mais ativas</button>
+                        </div>
+                        <p id="admin-people-empty" class="admin-empty hidden">Nenhuma pessoa neste filtro.</p>
+                        <div class="admin-table-wrap">
+                            <table class="admin-table admin-people" id="admin-people-table">
+                                <caption class="admin-caption">Lista de contas, plano e situação</caption>
+                                <thead>
+                                    <tr>
+                                        <th>Pessoa</th>
+                                        <th>Plano</th>
+                                        <th>Situação</th>
+                                        <th>Desde</th>
+                                        <th>Válido até</th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <details class="home-continue-card admin-card admin-secondary">
+                        <summary>Visitas e armazenamento</summary>
+                        <div class="admin-grid">
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">Visitas hoje</h3>
+                                <p id="stat-visits-today" class="admin-stat-value">—</p>
+                            </article>
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">Visitas este mês</h3>
+                                <p id="stat-visits-month" class="admin-stat-value">—</p>
+                            </article>
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">Visitantes únicos (7d)</h3>
+                                <p id="stat-unique-7d" class="admin-stat-value">—</p>
+                            </article>
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">Novos cadastros (7d)</h3>
+                                <p id="stat-new-clients" class="admin-stat-value">—</p>
+                            </article>
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">MRR estimado (R$)</h3>
+                                <p id="stat-mrr" class="admin-stat-value">—</p>
+                            </article>
+                            <article class="home-continue-card admin-stat">
+                                <h3 class="home-card-label">Armazenamento</h3>
+                                <p id="stat-storage" class="admin-stat-value">—</p>
+                            </article>
+                        </div>
+
+                        <h3 class="home-section-label">Acessos por dia</h3>
                         <div id="admin-visits-chart" class="admin-bar-chart"></div>
                         <div class="admin-table-wrap">
                             <table class="admin-table" id="admin-visits-table">
@@ -89,47 +154,39 @@
                                 <tbody></tbody>
                             </table>
                         </div>
-                    </section>
 
-                    <section class="home-continue-card admin-card">
-                        <h2 class="home-section-label">Top países e cidades (30d)</h2>
+                        <h3 class="home-section-label">Países e cidades (30 dias)</h3>
                         <div class="admin-table-wrap">
                             <table class="admin-table" id="admin-geo-table">
                                 <thead><tr><th>País</th><th>Cidade</th><th>Visitas</th><th>Únicos</th></tr></thead>
                                 <tbody></tbody>
                             </table>
                         </div>
-                    </section>
 
-                    <section class="home-continue-card admin-card">
-                        <h2 class="home-section-label">Clientes e uso de storage</h2>
+                        <h3 class="home-section-label">Uso de armazenamento</h3>
                         <div class="admin-table-wrap">
                             <table class="admin-table" id="admin-clients-table">
-                                <thead><tr><th>E-mail</th><th>Plano</th><th>Status</th><th>PDFs</th><th>MB usados</th><th>Limite</th></tr></thead>
+                                <thead><tr><th>E-mail</th><th>Plano</th><th>PDFs</th><th>MB usados</th><th>Limite</th></tr></thead>
                                 <tbody></tbody>
                             </table>
                         </div>
-                    </section>
 
-                    <section class="home-continue-card admin-card">
-                        <h2 class="home-section-label">Assinaturas por plano</h2>
+                        <h3 class="home-section-label">Assinaturas por plano</h3>
                         <div class="admin-table-wrap">
                             <table class="admin-table" id="admin-subs-table">
-                                <thead><tr><th>Plano</th><th>Status</th><th>Total</th><th>Preço</th></tr></thead>
+                                <thead><tr><th>Plano</th><th>Situação</th><th>Total</th><th>Preço</th></tr></thead>
                                 <tbody></tbody>
                             </table>
                         </div>
-                    </section>
 
-                    <section class="home-continue-card admin-card">
-                        <h2 class="home-section-label">Atividade TTS / sessões (legado)</h2>
+                        <h3 class="home-section-label">Atividade de leitura</h3>
                         <div class="admin-table-wrap">
                             <table class="admin-table" id="admin-daily-table">
-                                <thead><tr><th>Dia</th><th>DAU</th><th>Sessões</th><th>TTS</th></tr></thead>
+                                <thead><tr><th>Dia</th><th>Pessoas</th><th>Sessões</th><th>Leituras em voz</th></tr></thead>
                                 <tbody></tbody>
                             </table>
                         </div>
-                    </section>
+                    </details>
                 </div>
 
                 <p id="admin-denied" class="admin-denied hidden">Esta conta não tem permissão de administrador.</p>
@@ -137,6 +194,6 @@
         </div>
     </div>
     <script src="/js/auth.js"></script>
-    <script src="/admin/js/admin.js?v=20261031a"></script>
+    <script src="/admin/js/admin.js?v=20261128a"></script>
 </body>
 </html>

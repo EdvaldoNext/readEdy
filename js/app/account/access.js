@@ -12,7 +12,15 @@ function canUsePremiumFeatures() {
 
 function requirePaidAccess() {
     if (canUsePremiumFeatures()) return true;
-    showNotification('Crie a conta e pague para usar o ReadEdy.', true);
+    var logged = window.ReadEdyAuth && ReadEdyAuth.isLoggedIn();
+    var st = window.ReadEdyBilling && ReadEdyBilling.getStatus && ReadEdyBilling.getStatus();
+    if (logged && st && st.status === 'trialing') {
+        showNotification('Seu teste de 7 dias acabou. Pague para continuar.', true);
+    } else if (logged) {
+        showNotification('Pague um plano para usar o ReadEdy.', true);
+    } else {
+        showNotification('Crie a conta e use o Básico grátis por 7 dias.', true);
+    }
     openHomeView('conta');
     return false;
 }

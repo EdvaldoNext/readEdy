@@ -218,13 +218,18 @@ async function issueLink(request, env, email, purpose, redirectTo) {
     ? "Use o link abaixo para escolher uma nova senha. Ele expira em 1 hora e só pode ser usado uma vez."
     : "Use o link abaixo para entrar no ReadEdy. Ele expira em 1 hora e só pode ser usado uma vez.";
   const label = purpose === "recovery" ? "Redefinir senha" : "Entrar no ReadEdy";
-  await sendEmail(env, {
-    to: email,
-    subject: `ReadEdy — ${title}`,
-    html: emailHtml(title, text, link, label),
-    text: emailText(title, text, link),
-    idempotencyKey: `${purpose === "recovery" ? "password-reset" : "magic-link"}/${id}`,
-  });
+  try {
+    await sendEmail(env, {
+      to: email,
+      subject: `ReadEdy — ${title}`,
+      html: emailHtml(title, text, link, label),
+      text: emailText(title, text, link),
+      idempotencyKey: `${purpose === "recovery" ? "password-reset" : "magic-link"}/${id}`,
+    });
+  } catch (error) {
+    await execute(env, "DELETE FROM auth_one_time_tokens WHERE id = ?", [id]);
+    throw error;
+  }
 }
 
 function recoveryIpLimited(request) {
@@ -273,7 +278,7 @@ async function signUp(request, env) {
   const now = nowIso();
   const metadata = JSON.stringify({ email });
   const appMetadata = "{}";
-  await transaction(env, [
+  const statements = [
     {
       sql: `INSERT INTO users (id, email, email_confirmed_at, encrypted_password, app_metadata, user_metadata, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -288,7 +293,10 @@ async function signUp(request, env) {
       sql: `INSERT INTO profiles (id, email, display_name) VALUES (?, ?, ?)`,
       args: [id, email, displayName(email)],
     },
-  ]);
+  ];
+  const trial = await basicTrialStatement(env, id, now);
+  if (trial) statements.push(trial);
+  await transaction(env, statements);
   let user = await one(env, "SELECT * FROM users WHERE id = ?", [id]);
   user = await promoteAdmin(env, user);
   const session = await createSession(env, user, request);
@@ -388,7 +396,7 @@ async function magicLink(request, env) {
     const id = crypto.randomUUID();
     const now = nowIso();
     const metadata = JSON.stringify({ email });
-    await transaction(env, [
+    const statements = [
       {
         sql: `INSERT INTO users (id, email, email_confirmed_at, app_metadata, user_metadata, created_at, updated_at)
               VALUES (?, ?, ?, '{}', ?, ?, ?)`,
@@ -403,7 +411,10 @@ async function magicLink(request, env) {
         sql: "INSERT INTO profiles (id, email, display_name) VALUES (?, ?, ?)",
         args: [id, email, displayName(email)],
       },
-    ]);
+    ];
+    const trial = await basicTrialStatement(env, id, now);
+    if (trial) statements.push(trial);
+    await transaction(env, statements);
   }
   await issueLink(request, env, email, "magic_link", redirectTo);
   return json({ ok: true });
@@ -534,7 +545,7 @@ async function googleCallback(request, env, url) {
   if (!user) {
     const id = crypto.randomUUID();
     const now = nowIso();
-    await transaction(env, [
+    const statements = [
       {
         sql: `INSERT INTO users (id, email, email_confirmed_at, app_metadata, user_metadata, created_at, updated_at)
               VALUES (?, ?, ?, '{}', ?, ?, ?)`,
@@ -549,7 +560,10 @@ async function googleCallback(request, env, url) {
         sql: "INSERT INTO profiles (id, email, display_name) VALUES (?, ?, ?)",
         args: [id, email, displayName(email, profile)],
       },
-    ]);
+    ];
+    const trial = await basicTrialStatement(env, id, now);
+    if (trial) statements.push(trial);
+    await transaction(env, statements);
     user = await one(env, "SELECT * FROM users WHERE id = ?", [id]);
   } else if (!identity) {
     await execute(
@@ -589,18 +603,40 @@ export async function handleAuth(request, env, url) {
   throw fail("Not found", 404);
 }
 
+async function basicTrialStatement(env, userId, now) {
+  const plan = await one(env, "SELECT id FROM plans WHERE slug = 'basic_monthly' AND active = 1");
+  if (!plan) return null;
+  const ends = new Date(Date.now() + 7 * 86400000).toISOString();
+  return {
+    sql: `INSERT INTO subscriptions
+            (id, user_id, plan_id, status, current_period_end, trial_ends_at, created_at, updated_at)
+          SELECT ?, ?, ?, 'trialing', ?, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM subscriptions
+            WHERE user_id = ? AND status IN ('pending', 'trialing', 'active', 'past_due')
+          )`,
+    args: [crypto.randomUUID(), userId, plan.id, ends, ends, now, now, userId],
+  };
+}
+
 export async function isSubscriptionActive(env, user) {
   const meta = parseJson(user.app_metadata, {});
   if (meta.role === "admin") return true;
+  const now = nowIso();
   const row = await one(
     env,
     `SELECT 1 AS ok FROM subscriptions
      WHERE user_id = ?
-       AND status IN ('active', 'past_due')
-       AND COALESCE(current_period_end, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-           > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days')
+       AND (
+         (
+           status IN ('active', 'past_due')
+           AND COALESCE(current_period_end, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+               > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days')
+         )
+         OR (status = 'trialing' AND trial_ends_at > ?)
+       )
      LIMIT 1`,
-    [user.id],
+    [user.id, now],
   );
   return !!row;
 }

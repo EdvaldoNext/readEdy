@@ -1,6 +1,9 @@
 /* ReadEdy Admin dashboard (ES5) */
 (function() {
     var client = null;
+    var accountRows = [];
+    var activeFilter = 'all';
+    var GRACE_MS = 3 * 86400000;
 
     function $(id) { return document.getElementById(id); }
 
@@ -20,8 +23,110 @@
         if (el) el.textContent = text || '';
     }
 
+    function setLoadError(text) {
+        var el = $('admin-load-error');
+        if (el) el.textContent = text || '';
+    }
+
     function formatMb(bytes) {
         return (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
+    }
+
+    function textCell(value) {
+        var td = document.createElement('td');
+        td.textContent = value == null || value === '' ? '—' : String(value);
+        return td;
+    }
+
+    function parseTime(value) {
+        if (!value) return null;
+        var time = Date.parse(value);
+        return isNaN(time) ? null : time;
+    }
+
+    function formatDate(value) {
+        var time = parseTime(value);
+        if (time == null) return '—';
+        return new Date(time).toLocaleDateString('pt-BR');
+    }
+
+    function planFamily(slug) {
+        slug = String(slug || '');
+        if (slug.indexOf('premium') !== -1) return 'premium';
+        if (slug.indexOf('basic') !== -1 || slug.indexOf('basico') !== -1) return 'basic';
+        return '';
+    }
+
+    function periodEnd(row) {
+        var status = row.subscription_status || 'none';
+        if (status === 'trialing' && row.trial_ends_at) return row.trial_ends_at;
+        return row.period_end || row.current_period_end || null;
+    }
+
+    function isLive(row, now) {
+        var status = row.subscription_status || 'none';
+        if (status !== 'active' && status !== 'past_due' && status !== 'trialing') return false;
+        var end = parseTime(periodEnd(row));
+        if (end == null) return true;
+        var grace = status === 'past_due' ? GRACE_MS : 0;
+        return end + grace > now;
+    }
+
+    function bucketOf(row, now) {
+        if (isLive(row, now)) {
+            var family = planFamily(row.plan_slug);
+            if (family === 'premium' || family === 'basic') return family;
+            return 'active';
+        }
+        var status = row.subscription_status || 'none';
+        if (status === 'pending') return 'pending';
+        if (status === 'none' || status === '') return 'never';
+        return 'ended';
+    }
+
+    function matchesFilter(bucket, filter) {
+        if (filter === 'all') return true;
+        if (filter === 'active') return bucket === 'active' || bucket === 'basic' || bucket === 'premium';
+        if (filter === 'never') return bucket === 'never' || bucket === 'pending';
+        return bucket === filter;
+    }
+
+    function planLabel(row) {
+        var family = planFamily(row.plan_slug);
+        if (family === 'premium') return 'Premium';
+        if (family === 'basic') return 'Básico';
+        if (row.plan_name && row.plan_name !== 'Sem plano') return row.plan_name;
+        return 'Sem plano';
+    }
+
+    function statusInfo(row, now) {
+        var bucket = bucketOf(row, now);
+        var status = row.subscription_status || 'none';
+        if (isLive(row, now)) {
+            if (status === 'past_due') return { text: 'Pagamento atrasado', kind: 'warn' };
+            if (status === 'trialing') return { text: 'Período de teste', kind: 'ok' };
+            if (bucket === 'premium') return { text: 'Premium ativo', kind: 'ok' };
+            if (bucket === 'basic') return { text: 'Básico ativo', kind: 'ok' };
+            return { text: 'Ativo', kind: 'ok' };
+        }
+        if (status === 'canceled' || status === 'cancelled') return { text: 'Cancelou', kind: 'ended' };
+        if (status === 'pending') return { text: 'Aguardando pagamento', kind: 'wait' };
+        if (bucket === 'ended') return { text: 'Expirou', kind: 'ended' };
+        return { text: 'Sem plano', kind: 'wait' };
+    }
+
+    function statusLabelPt(status) {
+        var map = {
+            active: 'Ativo',
+            past_due: 'Pagamento atrasado',
+            pending: 'Aguardando pagamento',
+            trialing: 'Teste',
+            canceled: 'Cancelado',
+            cancelled: 'Cancelado',
+            expired: 'Expirado',
+            none: 'Sem plano'
+        };
+        return map[status] || status || '—';
     }
 
     function initClient() {
@@ -41,7 +146,9 @@
         if (!chart || !tbody) return;
         chart.innerHTML = '';
         tbody.innerHTML = '';
-        var list = (rows || []).slice(0, 14);
+        var list = (rows || []).slice().sort(function(a, b) {
+            return String(a.day) < String(b.day) ? 1 : -1;
+        }).slice(0, 14);
         var maxVisits = 1;
         list.forEach(function(r) {
             if (Number(r.visits) > maxVisits) maxVisits = Number(r.visits);
@@ -51,10 +158,24 @@
             var pct = Math.round((visits / maxVisits) * 100);
             var row = document.createElement('div');
             row.className = 'admin-bar-row';
-            row.innerHTML = '<span>' + r.day + '</span><div class="admin-bar-track"><div class="admin-bar-fill" style="width:' + pct + '%"></div></div><span>' + visits + '</span>';
+            var day = document.createElement('span');
+            day.textContent = r.day;
+            var track = document.createElement('div');
+            track.className = 'admin-bar-track';
+            var fill = document.createElement('div');
+            fill.className = 'admin-bar-fill';
+            fill.style.width = pct + '%';
+            track.appendChild(fill);
+            var count = document.createElement('span');
+            count.textContent = String(visits);
+            row.appendChild(day);
+            row.appendChild(track);
+            row.appendChild(count);
             chart.appendChild(row);
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + r.day + '</td><td>' + visits + '</td><td>' + (r.unique_visitors || 0) + '</td>';
+            tr.appendChild(textCell(r.day));
+            tr.appendChild(textCell(visits));
+            tr.appendChild(textCell(r.unique_visitors || 0));
             tbody.appendChild(tr);
         });
     }
@@ -64,22 +185,24 @@
         tbody.innerHTML = '';
         (rows || []).slice(0, 20).forEach(function(r) {
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + (r.country || '—') + '</td><td>' + (r.city || '—') + '</td><td>' + (r.visits || 0) + '</td><td>' + (r.unique_visitors || 0) + '</td>';
+            tr.appendChild(textCell(r.country || '—'));
+            tr.appendChild(textCell(r.city || '—'));
+            tr.appendChild(textCell(r.visits || 0));
+            tr.appendChild(textCell(r.unique_visitors || 0));
             tbody.appendChild(tr);
         });
     }
 
-    function renderClients(rows) {
+    function renderStorage(rows) {
         var tbody = $('admin-clients-table').querySelector('tbody');
         tbody.innerHTML = '';
         (rows || []).forEach(function(r) {
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + (r.email || r.display_name || r.user_id || '—') + '</td>' +
-                '<td>' + (r.plan_name || '—') + '</td>' +
-                '<td>' + (r.subscription_status || '—') + '</td>' +
-                '<td>' + (r.pdf_count || 0) + '/' + (r.max_pdfs_limit || '—') + '</td>' +
-                '<td>' + formatMb(r.bytes_used) + '</td>' +
-                '<td>' + (r.storage_mb_limit || '—') + ' MB</td>';
+            tr.appendChild(textCell(r.email || r.display_name || '—'));
+            tr.appendChild(textCell(planLabel(r)));
+            tr.appendChild(textCell((r.pdf_count || 0) + '/' + (r.max_pdfs_limit || '—')));
+            tr.appendChild(textCell(formatMb(r.bytes_used)));
+            tr.appendChild(textCell((r.storage_mb_limit || '—') + ' MB'));
             tbody.appendChild(tr);
         });
     }
@@ -90,7 +213,10 @@
         var mrr = 0;
         (rows || []).forEach(function(r) {
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + (r.plan_name || r.plan_slug) + '</td><td>' + r.status + '</td><td>' + r.total + '</td><td>R$ ' + Number(r.price_brl || 0).toFixed(2) + '</td>';
+            tr.appendChild(textCell(planLabel({ plan_slug: r.plan_slug, plan_name: r.plan_name })));
+            tr.appendChild(textCell(statusLabelPt(r.status)));
+            tr.appendChild(textCell(r.total));
+            tr.appendChild(textCell('R$ ' + Number(r.price_brl || 0).toFixed(2)));
             tbody.appendChild(tr);
             if (r.status === 'active') {
                 if (r.billing_interval === 'month') mrr += Number(r.price_brl || 0) * Number(r.total || 0);
@@ -105,9 +231,101 @@
         tbody.innerHTML = '';
         (rows || []).slice(0, 14).forEach(function(r) {
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + r.day + '</td><td>' + (r.dau || 0) + '</td><td>' + (r.sessions || 0) + '</td><td>' + (r.tts_requests || 0) + '</td>';
+            tr.appendChild(textCell(r.day));
+            tr.appendChild(textCell(r.dau || 0));
+            tr.appendChild(textCell(r.sessions || 0));
+            tr.appendChild(textCell(r.tts_requests || 0));
             tbody.appendChild(tr);
         });
+    }
+
+    function setFilter(filter, scroll) {
+        activeFilter = filter || 'all';
+        var buttons = document.querySelectorAll('[data-filter]');
+        for (var i = 0; i < buttons.length; i++) {
+            var on = buttons[i].getAttribute('data-filter') === activeFilter;
+            buttons[i].classList.toggle('is-selected', on);
+            buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        renderPeople();
+        if (scroll) {
+            var list = $('admin-people');
+            if (list && list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
+    function renderPeople() {
+        var tbody = $('admin-people-table').querySelector('tbody');
+        var empty = $('admin-people-empty');
+        var countEl = $('admin-people-count');
+        if (!tbody) return;
+        var now = Date.now();
+        var query = ($('admin-people-search').value || '').trim().toLowerCase();
+        var shown = [];
+        accountRows.forEach(function(row) {
+            var bucket = bucketOf(row, now);
+            if (!matchesFilter(bucket, activeFilter)) return;
+            var email = String(row.email || '');
+            var name = String(row.display_name || '');
+            if (query && email.toLowerCase().indexOf(query) === -1 && name.toLowerCase().indexOf(query) === -1) return;
+            shown.push(row);
+        });
+        shown.sort(function(a, b) {
+            var left = String(a.joined_at || '');
+            var right = String(b.joined_at || '');
+            if (left === right) return 0;
+            return left < right ? 1 : -1;
+        });
+        tbody.innerHTML = '';
+        shown.forEach(function(row) {
+            var info = statusInfo(row, now);
+            var tr = document.createElement('tr');
+            var person = document.createElement('td');
+            var email = document.createElement('div');
+            email.className = 'admin-person-email';
+            email.textContent = row.email || row.display_name || '—';
+            person.appendChild(email);
+            if (row.display_name && row.email && row.display_name !== row.email) {
+                var name = document.createElement('div');
+                name.className = 'admin-person-name';
+                name.textContent = row.display_name;
+                person.appendChild(name);
+            }
+            var badge = document.createElement('td');
+            var pill = document.createElement('span');
+            pill.className = 'admin-status admin-status--' + info.kind;
+            pill.textContent = info.text;
+            badge.appendChild(pill);
+            tr.appendChild(person);
+            tr.appendChild(textCell(planLabel(row)));
+            tr.appendChild(badge);
+            tr.appendChild(textCell(formatDate(row.subscription_started || row.joined_at)));
+            tr.appendChild(textCell(formatDate(periodEnd(row))));
+            tbody.appendChild(tr);
+        });
+        if (countEl) countEl.textContent = shown.length + (shown.length === 1 ? ' pessoa' : ' pessoas');
+        show(empty, shown.length === 0);
+    }
+
+    function renderAccountCards() {
+        var now = Date.now();
+        var counts = { active: 0, basic: 0, premium: 0, never: 0, ended: 0 };
+        accountRows.forEach(function(row) {
+            var bucket = bucketOf(row, now);
+            if (bucket === 'basic' || bucket === 'premium' || bucket === 'active') counts.active += 1;
+            if (bucket === 'basic') counts.basic += 1;
+            if (bucket === 'premium') counts.premium += 1;
+            if (bucket === 'never' || bucket === 'pending') counts.never += 1;
+            if (bucket === 'ended') counts.ended += 1;
+        });
+        $('stat-active-clients').textContent = String(counts.active);
+        $('stat-basic').textContent = String(counts.basic);
+        $('stat-premium').textContent = String(counts.premium);
+        $('stat-never').textContent = String(counts.never);
+        $('stat-ended').textContent = String(counts.ended);
+        var total = $('admin-account-total');
+        if (total) total.textContent = accountRows.length + (accountRows.length === 1 ? ' conta' : ' contas');
+        renderPeople();
     }
 
     function sumVisitsForPeriod(rows, daysBack) {
@@ -134,15 +352,20 @@
         }).then(function(r) { return r.json(); }).catch(function() { return null; });
     }
 
+    function resultError(result) {
+        return result && result.error && result.error.message ? result.error.message : '';
+    }
+
     function loadDashboard() {
         var today = new Date().toISOString().slice(0, 10);
         var monthStart = today.slice(0, 8) + '01';
+        setLoadError('');
 
         return Promise.all([
             client.from('admin_visits_daily').select('*').limit(60),
             client.from('admin_visits_geo').select('*').limit(30),
             client.from('admin_clients_summary').select('*').maybeSingle(),
-            client.from('admin_user_storage').select('*').limit(200),
+            client.from('admin_user_storage').select('*').limit(500),
             client.from('admin_subscriptions_summary').select('*'),
             client.from('admin_dashboard_daily').select('*').limit(14),
             client.from('admin_project_storage').select('*').maybeSingle(),
@@ -151,27 +374,25 @@
             var visits = results[0].data || [];
             var geo = results[1].data || [];
             var summary = results[2].data || {};
-            var clients = results[3].data || [];
+            accountRows = results[3].data || [];
             var subs = results[4].data || [];
             var legacy = results[5].data || [];
             var projectStorage = results[6].data || {};
             var storageApi = results[7];
+            var accountError = resultError(results[3]);
+            if (accountError) setLoadError('Não consegui carregar as contas. ' + accountError);
 
             var visitsToday = 0;
             var visitsMonth = 0;
-            var unique7d = 0;
             visits.forEach(function(r) {
                 if (String(r.day) === today) visitsToday = Number(r.visits) || 0;
                 if (String(r.day) >= monthStart) visitsMonth += Number(r.visits) || 0;
             });
             var week = sumVisitsForPeriod(visits, 7);
-            unique7d = week.uniques;
 
             $('stat-visits-today').textContent = String(visitsToday);
             $('stat-visits-month').textContent = String(visitsMonth);
-            $('stat-unique-7d').textContent = String(unique7d);
-            $('stat-active-clients').textContent = String(summary.active_paying || 0);
-            $('stat-inactive-clients').textContent = String(summary.inactive_or_unpaid || 0);
+            $('stat-unique-7d').textContent = String(week.uniques);
             $('stat-new-clients').textContent = String(summary.new_clients_7d || 0);
 
             var usedBytes = storageApi && storageApi.used_bytes != null
@@ -182,14 +403,15 @@
                 : (projectStorage.limit_bytes || 1073741824);
             $('stat-storage').textContent = formatMb(usedBytes) + ' / ' + formatMb(limitBytes) + ' MB';
 
+            renderAccountCards();
             renderVisitsChart(visits);
             renderGeo(geo);
-            renderClients(clients);
+            renderStorage(accountRows);
             renderSubs(subs);
             renderDailyLegacy(legacy);
         }).catch(function(err) {
             console.error(err);
-            setMsg('Erro ao carregar métricas: ' + (err.message || err));
+            setLoadError('Não consegui carregar o painel. ' + (err.message || err));
         });
     }
 
@@ -218,6 +440,23 @@
         loadDashboard();
     }
 
+    function openMobileNav() {
+        if (window.innerWidth > 1023) return;
+        document.body.classList.add('mobile-nav-open');
+        var btn = $('admin-menu-open');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        var backdrop = $('admin-nav-backdrop');
+        if (backdrop) backdrop.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeMobileNav() {
+        document.body.classList.remove('mobile-nav-open');
+        var btn = $('admin-menu-open');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+        var backdrop = $('admin-nav-backdrop');
+        if (backdrop) backdrop.setAttribute('aria-hidden', 'true');
+    }
+
     function bindUi() {
         $('admin-btn-google').addEventListener('click', function() {
             ReadEdyAuth.signInWithGoogle().catch(function(e) { setMsg(e.message || String(e)); });
@@ -230,6 +469,28 @@
         });
         $('admin-btn-signout').addEventListener('click', function() {
             ReadEdyAuth.signOut();
+        });
+        $('admin-people-search').addEventListener('input', renderPeople);
+        var filters = document.querySelectorAll('#admin-dashboard [data-filter]');
+        for (var i = 0; i < filters.length; i++) {
+            filters[i].addEventListener('click', function() {
+                var isCard = this.classList.contains('admin-stat');
+                setFilter(this.getAttribute('data-filter'), isCard);
+            });
+        }
+        var menuBtn = $('admin-menu-open');
+        var closeBtn = $('admin-menu-close');
+        var backdrop = $('admin-nav-backdrop');
+        if (menuBtn) {
+            menuBtn.addEventListener('click', function() {
+                if (document.body.classList.contains('mobile-nav-open')) closeMobileNav();
+                else openMobileNav();
+            });
+        }
+        if (closeBtn) closeBtn.addEventListener('click', closeMobileNav);
+        if (backdrop) backdrop.addEventListener('click', closeMobileNav);
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && document.body.classList.contains('mobile-nav-open')) closeMobileNav();
         });
     }
 

@@ -89,15 +89,26 @@ async function createSubscription(request, env) {
   );
 
   const now = nowIso();
+  let subscriptionId = null;
   if (user) {
     const existing = await one(
       env,
-      `SELECT id FROM subscriptions
-       WHERE user_id = ? AND status IN ('pending', 'active', 'past_due')
+      `SELECT id, status FROM subscriptions
+       WHERE user_id = ? AND status IN ('pending', 'trialing', 'active', 'past_due')
        LIMIT 1`,
       [user.id],
     );
-    if (existing) {
+    if (existing && existing.status === "trialing") {
+      subscriptionId = existing.id;
+      await execute(
+        env,
+        `UPDATE subscriptions
+         SET mp_preapproval_id = ?, checkout_session_id = ?, updated_at = ?
+         WHERE id = ?`,
+        [preferenceId, checkoutId, now, existing.id],
+      );
+    } else if (existing) {
+      subscriptionId = existing.id;
       await execute(
         env,
         `UPDATE subscriptions
@@ -107,14 +118,16 @@ async function createSubscription(request, env) {
         [plan.id, preferenceId, checkoutId, now, existing.id],
       );
     } else {
+      subscriptionId = crypto.randomUUID();
       await execute(
         env,
         `INSERT INTO subscriptions
           (id, user_id, plan_id, status, mp_preapproval_id, checkout_session_id, current_period_end, trial_ends_at, updated_at)
          VALUES (?, ?, ?, 'pending', ?, ?, NULL, NULL, ?)`,
-        [crypto.randomUUID(), user.id, plan.id, preferenceId, checkoutId, now],
+        [subscriptionId, user.id, plan.id, preferenceId, checkoutId, now],
       );
     }
+    await execute(env, "UPDATE checkout_sessions SET subscription_id = ? WHERE id = ?", [subscriptionId, checkoutId]);
   } else {
     const subscriptionId = crypto.randomUUID();
     await execute(
@@ -188,16 +201,31 @@ async function linkSubscription(request, env) {
       await execute(
         env,
         `UPDATE subscriptions
-         SET user_id = ?, checkout_session_id = ?, status = 'active', current_period_end = ?, updated_at = ?
-         WHERE id = ?`,
-        [user.id, session.id, addMonth(new Date()), now, subscriptionId],
+         SET status = 'expired', updated_at = ?
+         WHERE user_id = ? AND status = 'trialing' AND id != ?`,
+        [now, user.id, subscriptionId],
       );
-    } else {
       await execute(
         env,
-        "UPDATE subscriptions SET user_id = ?, checkout_session_id = ?, updated_at = ? WHERE id = ?",
-        [user.id, session.id, now, subscriptionId],
+        `UPDATE subscriptions
+         SET user_id = ?, plan_id = COALESCE(?, plan_id), checkout_session_id = ?, status = 'active',
+             current_period_end = ?, trial_ends_at = NULL, updated_at = ?
+         WHERE id = ?`,
+        [user.id, session.plan_id, session.id, addMonth(new Date()), now, subscriptionId],
       );
+    } else if (sub.status !== "trialing") {
+      const trial = await one(
+        env,
+        "SELECT id FROM subscriptions WHERE user_id = ? AND status = 'trialing' AND id != ?",
+        [user.id, subscriptionId],
+      );
+      if (!trial) {
+        await execute(
+          env,
+          "UPDATE subscriptions SET user_id = ?, checkout_session_id = ?, updated_at = ? WHERE id = ?",
+          [user.id, session.id, now, subscriptionId],
+        );
+      }
     }
   } catch (error) {
     if (error.code === "unique") throw fail("Esta conta já tem uma assinatura em aberto", 409);
@@ -348,17 +376,20 @@ async function syncPayment(env, paymentId) {
   if (checkout?.subscription_id) {
     await execute(
       env,
-      "UPDATE subscriptions SET status = 'active', current_period_end = ?, updated_at = ? WHERE id = ?",
-      [periodEnd, now, checkout.subscription_id],
+      `UPDATE subscriptions
+       SET plan_id = COALESCE(?, plan_id), status = 'active', current_period_end = ?, trial_ends_at = NULL, updated_at = ?
+       WHERE id = ?`,
+      [checkout.plan_id, periodEnd, now, checkout.subscription_id],
     );
     return;
   }
   if (checkout?.user_id) {
     await execute(
       env,
-      `UPDATE subscriptions SET status = 'active', current_period_end = ?, updated_at = ?
-       WHERE user_id = ? AND status IN ('pending', 'active', 'past_due')`,
-      [periodEnd, now, checkout.user_id],
+      `UPDATE subscriptions
+       SET plan_id = COALESCE(?, plan_id), status = 'active', current_period_end = ?, trial_ends_at = NULL, updated_at = ?
+       WHERE user_id = ? AND status IN ('pending', 'trialing', 'active', 'past_due')`,
+      [checkout.plan_id, periodEnd, now, checkout.user_id],
     );
     return;
   }
