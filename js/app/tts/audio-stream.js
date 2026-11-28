@@ -35,11 +35,32 @@ function _ttsUrlTooLongForGet(text, voice, rate) {
 
 var _ttsBlobUrlCache = null;
 
+/* Áudio completo da página, baixado em paralelo ao link. Os toques usam este arquivo. */
+var ttsSeekBlob = null;
+
+var ttsBlobDownloads = {};
+
+var ttsAudioSwapLock = false;
+
 function _revokeTtsBlobUrl() {
     if (_ttsBlobUrlCache) {
         try { URL.revokeObjectURL(_ttsBlobUrlCache); } catch(e) {}
         _ttsBlobUrlCache = null;
     }
+}
+
+function _revokeTtsSeekBlob() {
+    ttsBlobDownloads = {};
+    ttsAudioSwapLock = false;
+    if (!ttsSeekBlob || !ttsSeekBlob.url) {
+        ttsSeekBlob = null;
+        return;
+    }
+    var src = ttsAudioEl ? (ttsAudioEl.src || '') : '';
+    if (src !== ttsSeekBlob.url) {
+        try { URL.revokeObjectURL(ttsSeekBlob.url); } catch (e) {}
+    }
+    ttsSeekBlob = null;
 }
 
 function _ttsSendText(text) {
@@ -56,6 +77,7 @@ function _ttsCacheKey(pageNum, text, voice, rate) {
 function invalidateTtsAudioCache() {
     ttsAudioCache = { pageNum: null, url: null, ready: false, error: false, key: null };
     ttsFetchInflight = null;
+    _revokeTtsSeekBlob();
 }
 
 function _ensureMainTtsAudioEl() {
@@ -109,6 +131,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
 
     if (ttsAudioCache.pageNum === num && ttsAudioCache.ready && ttsAudioCache.url && ttsAudioCache.key === key) {
         onOk(ttsAudioCache.url);
+        if (ttsAudioCache.url.indexOf('blob:') !== 0) _scheduleFullPageBlob(text, voice, num, key);
         return;
     }
 
@@ -121,6 +144,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
         var streamUrl = _getTtsStreamUrl(text, voice, rate);
         ttsAudioCache = { pageNum: num, url: streamUrl, ready: true, error: false, key: key };
         onOk(streamUrl);
+        _scheduleFullPageBlob(text, voice, num, key);
         return;
     }
 
@@ -204,4 +228,109 @@ function preFetchTtsAudio(num, text) {
         try { el.load(); } catch (e) {}
     }
     _applyTtsPlaybackRate(el);
+}
+
+/* A página normal toca por link. Este download guarda o arquivo para o toque só mover o ponteiro. */
+function _scheduleFullPageBlob(text, voice, num, key) {
+    if (!text || !key || !ttsProxyUrl) return;
+    if (!_isFullPageTtsText(num, text)) return;
+    if (ttsSeekBlob && ttsSeekBlob.pageNum === num && ttsSeekBlob.key === key) return;
+    if (ttsBlobDownloads[key]) return;
+    if (!window.ReadEdyAuth || !ReadEdyAuth.getAccessToken()) return;
+    var cfg = window.READERA_SUPABASE;
+    if (!cfg || !cfg.anonKey) return;
+
+    ttsBlobDownloads[key] = true;
+    var sendText = _ttsSendText(text);
+    var streamUrl = _getTtsStreamUrl(text, voice, TTS_SERVER_RATE);
+    var postHeaders = ReadEdyAuth.authHeaders();
+    postHeaders['Content-Type'] = 'application/json';
+    fetch(ttsProxyUrl, {
+        method: 'POST',
+        headers: postHeaders,
+        body: JSON.stringify({
+            text: sendText,
+            voice: voice || 'pt-BR-FranciscaNeural',
+            rate: TTS_SERVER_RATE
+        })
+    }).then(function(resp) {
+        if (!resp.ok) throw new Error('TTS blob HTTP ' + resp.status);
+        return resp.blob();
+    }).then(function(blob) {
+        delete ttsBlobDownloads[key];
+        if (!blob || blob.size < 80) return;
+        if (pageNum !== num) return;
+        _rememberSeekBlob(num, key, blob, streamUrl);
+    }).catch(function() {
+        delete ttsBlobDownloads[key];
+    });
+}
+
+function _isFullPageTtsText(num, text) {
+    var pageText = (ttsPageCache && ttsPageCache.pageNum === num && ttsPageCache.text) ? ttsPageCache.text : '';
+    if (!pageText) return true;
+    return _ttsSendText(text) === _ttsSendText(pageText);
+}
+
+function _rememberSeekBlob(num, key, blob, streamUrl) {
+    if (ttsSeekBlob && ttsSeekBlob.pageNum === num && ttsSeekBlob.key !== key) {
+        var oldLen = Number(String(ttsSeekBlob.key).split('|')[3]) || 0;
+        var newLen = Number(String(key).split('|')[3]) || 0;
+        if (newLen < oldLen) return;
+    }
+    var blobUrl = URL.createObjectURL(blob);
+    if (ttsSeekBlob && ttsSeekBlob.url && ttsSeekBlob.url !== blobUrl) {
+        var playing = ttsAudioEl ? (ttsAudioEl.src || '') : '';
+        if (playing !== ttsSeekBlob.url) {
+            try { URL.revokeObjectURL(ttsSeekBlob.url); } catch (e) {}
+        }
+    }
+    ttsSeekBlob = { pageNum: num, key: key, url: blobUrl, streamUrl: streamUrl };
+    if (ttsAudioCache && ttsAudioCache.key === key && ttsAudioCache.pageNum === num) {
+        ttsAudioCache.url = blobUrl;
+    }
+}
+
+/* Troca o link pelo arquivo baixado e posiciona na frase. */
+function _usePageBlob(charIdx, text) {
+    if (!ttsSeekBlob || !ttsAudioEl) return false;
+    ttsProxyCharOffset = 0;
+    var el = ttsAudioEl;
+    var src = el.currentSrc || el.src || '';
+    if (src === ttsSeekBlob.url && el.duration > 0) return _setBlobCurrentTime(el, charIdx, text);
+    ttsAudioSwapLock = true;
+    el.src = ttsSeekBlob.url;
+    try { el.load(); } catch (e) {}
+    var done = false;
+    function finish() {
+        if (done) return;
+        done = true;
+        el.removeEventListener('loadedmetadata', finish);
+        ttsProxyCharOffset = 0;
+        _setBlobCurrentTime(el, charIdx, text);
+        ttsAudioSwapLock = false;
+        _applyTtsPlaybackRate(el);
+        if (isReading && !document.body.classList.contains('tts-paused')) {
+            var p = el.play();
+            if (p && typeof p.catch === 'function') p.catch(function() {});
+        }
+    }
+    el.addEventListener('loadedmetadata', finish);
+    setTimeout(function() {
+        if (done) return;
+        if (ttsAudioEl.readyState >= 1) finish();
+        else ttsAudioSwapLock = false;
+    }, 2500);
+    return true;
+}
+
+function _setBlobCurrentTime(el, charIdx, text) {
+    var duration = el.duration;
+    if (!(duration > 0) || !isFinite(duration)) return false;
+    var progress = _ttsProgressFromChar(charIdx, text);
+    var t = progress * duration;
+    if (t < 0) t = 0;
+    if (t > duration - 0.05) t = Math.max(0, duration - 0.05);
+    try { el.currentTime = t; } catch (e) { return false; }
+    return true;
 }

@@ -178,6 +178,7 @@ function rewindBaseCharIndex() {
 /* Áudio já baixado (blob) cobre este ponto: só move o ponteiro, sem novo pedido ao servidor. */
 function seekLoadedProxyAudio(charIdx, text) {
     if (ttsEngine !== 'proxy' || !ttsAudioEl || !text) return false;
+    if (_pageBlobMatches(text) && _usePageBlob(charIdx, text)) return true;
     var src = ttsAudioEl.src || '';
     if (src.indexOf('blob:') !== 0) return false;
     var duration = ttsAudioEl.duration;
@@ -190,6 +191,12 @@ function seekLoadedProxyAudio(charIdx, text) {
     if (t > duration - 0.05) t = Math.max(0, duration - 0.05);
     try { ttsAudioEl.currentTime = t; } catch (e) { return false; }
     return true;
+}
+
+function _pageBlobMatches(text) {
+    if (!ttsSeekBlob || ttsSeekBlob.pageNum !== pageNum || !ttsSeekBlob.url) return false;
+    var voice = voiceSelect ? voiceSelect.value : 'pt-BR-FranciscaNeural';
+    return ttsSeekBlob.key === _ttsCacheKey(pageNum, text, voice, TTS_SERVER_RATE);
 }
 
 function restartTtsPlayback() {
@@ -367,6 +374,7 @@ function stopTTS(opts) {
         ttsAudioEl.src = '';
     }
     _revokeTtsBlobUrl();
+    _revokeTtsSeekBlob();
     /* WebSpeech */
     if (_wsSynth) { try { _wsSynth.cancel(); } catch(e) {} }
     _clearTtsWatchdog();

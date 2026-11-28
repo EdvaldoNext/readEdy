@@ -251,6 +251,7 @@ function isProxyAudioActivelyPlaying() {
 }
 
 function tryRecoverProxyPlayback(capturedPage) {
+    if (ttsAudioSwapLock) return false;
     if (!ttsAudioEl || !ttsAudioEl.src) return false;
     if (document.body.classList.contains('tts-paused') || ttsStopRequested) return false;
     if (pageNum !== capturedPage || ttsProxyEndHandled) return false;
@@ -324,6 +325,7 @@ function startTtsProxyWatchdog(capturedPage, capturedText) {
     var lastProgressMs = Date.now();
 
     ttsProxyWatchInterval = setInterval(function() {
+        if (ttsAudioSwapLock) return;
         if (pageNum !== capturedPage || ttsProxyWatchCapturedPage !== capturedPage) {
             stopTtsProxyWatchdog();
             return;
@@ -486,7 +488,7 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
     };
 
     ttsAudioEl.onpause = function() {
-        if (ttsStopRequested || document.body.classList.contains('tts-paused')) return;
+        if (ttsAudioSwapLock || ttsStopRequested || document.body.classList.contains('tts-paused')) return;
         setTimeout(function() {
             if (ttsStopRequested || document.body.classList.contains('tts-paused')) return;
             if (!isProxyAudioActivelyPlaying() && !ttsAudioEl.ended) tryRecoverProxyPlayback(capturedPage);
@@ -494,20 +496,22 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
     };
 
     ttsAudioEl.onwaiting = function() {
-        if (ttsStopRequested || document.body.classList.contains('tts-paused')) return;
+        if (ttsAudioSwapLock || ttsStopRequested || document.body.classList.contains('tts-paused')) return;
         tryRecoverProxyPlayback(capturedPage);
     };
 
     ttsAudioEl.onstalled = function() {
-        if (ttsStopRequested || document.body.classList.contains('tts-paused')) return;
+        if (ttsAudioSwapLock || ttsStopRequested || document.body.classList.contains('tts-paused')) return;
         tryRecoverProxyPlayback(capturedPage);
     };
 
     ttsAudioEl.onended = function() {
+        if (ttsAudioSwapLock) return;
         finalizeProxyPageEnd(capturedPage, capturedText);
     };
 
     ttsAudioEl.onerror = function() {
+        if (ttsAudioSwapLock) return;
         console.error('[TTS proxy] erro ao reproduzir áudio da URL:', url);
         stopTTS();
         if (getTtsEnginePreference() === 'proxy') {
