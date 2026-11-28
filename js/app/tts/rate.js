@@ -12,6 +12,28 @@ var _RATE_KEY = 'readera-speed';
 
 var _VALID_RATES = ['0.5', '0.8', '1.0', '1.5', '2.0'];
 
+/* Sobe a cada clique. Uma resposta antiga da nuvem não pode apagar um clique mais novo. */
+var _ttsRateRev = 0;
+
+function _canonicalTtsRate(val) {
+    var n = parseFloat(val);
+    if (!isFinite(n)) return null;
+    var key = n.toFixed(1);
+    if (_VALID_RATES.indexOf(key) === -1) return null;
+    return key;
+}
+
+/* Grava a velocidade no campo, no navegador, no botão e no áudio que já está tocando. */
+function _setTtsRate(val) {
+    var rate = _canonicalTtsRate(val);
+    if (!rate || !rateRange) return false;
+    rateRange.value = rate;
+    safeStorage.setItem(_RATE_KEY, rate);
+    _applyRateBtn(rate);
+    _applyTtsPlaybackRateAll();
+    return true;
+}
+
 function _applyRateBtn(val) {
     var target = String(parseFloat(val || 1).toFixed(1));
     /* corrigir "1" → "1.0" etc para o match */

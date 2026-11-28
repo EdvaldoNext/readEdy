@@ -68,12 +68,10 @@ voiceSelect.addEventListener('change', function() {
 
 _rateBtns.forEach(function(btn) {
     btn.addEventListener('click', function() {
-        var rate = btn.dataset.rate;
-        rateRange.value = rate;
-        safeStorage.setItem(_RATE_KEY, rate);
+        _ttsRateRev++;
         /* Velocidade é aplicada no player: não precisa invalidar o áudio em cache */
-        _applyTtsPlaybackRateAll();
-        _applyRateBtn(rate);
+        if (!_setTtsRate(btn.dataset.rate)) return;
+        schedulePushUserPreferences();
     });
 });
 

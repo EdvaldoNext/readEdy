@@ -105,12 +105,14 @@ var prefsPushTimer = null;
 
 function pullUserPreferences() {
     if (!readeraSb || !window.ReadEdyAuth || !ReadEdyAuth.isLoggedIn()) return Promise.resolve();
+    var rateRev = _ttsRateRev;
     return readeraSb.from('user_preferences').select('*').eq('user_id', ReadEdyAuth.getUserId()).maybeSingle()
         .then(function(r) {
             if (r.error || !r.data) return;
             var p = r.data;
             if (p.theme) safeStorage.setItem('readera-theme', p.theme);
-            if (p.tts_rate != null && rateRange) rateRange.value = String(p.tts_rate);
+            /* Só aplica se ninguém mudou a velocidade enquanto esta resposta vinha. */
+            if (p.tts_rate != null && rateRev === _ttsRateRev) _setTtsRate(p.tts_rate);
             if (p.continuous_read != null) {
                 var cr = document.getElementById('continuous-read');
                 if (cr) cr.checked = !!p.continuous_read;
