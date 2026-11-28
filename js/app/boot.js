@@ -226,7 +226,7 @@ if (btnToggleLayout) {
 }());
 
 if (btnTtsSkipBack) {
-    btnTtsSkipBack.addEventListener('click', function() { skipTtsBySeconds(-TTS_SKIP_SECONDS); });
+    btnTtsSkipBack.addEventListener('click', function() { skipTtsOneSentenceBack(); });
 }
 
 if (btnTtsSkipFwd) {

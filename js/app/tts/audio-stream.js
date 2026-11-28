@@ -135,6 +135,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
     }
 
     ttsFetchInflight = { key: key, pageNum: num, callbacks: [{ onOk: onOk, onErr: onErr }], showBar: !!showBar };
+    var batch = ttsFetchInflight;
     if (showBar) showStatusBar('tts');
     var sendText = _ttsSendText(text);
     var postHeaders = ReadEdyAuth.authHeaders();
@@ -148,6 +149,7 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
             rate: TTS_SERVER_RATE
         })
     }).then(function(resp) {
+        if (ttsFetchInflight !== batch) return null;
         if (!resp.ok) {
             return resp.text().then(function(t) {
                 throw new Error('TTS HTTP ' + resp.status + (t ? ': ' + t.slice(0, 120) : ''));
@@ -155,11 +157,13 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
         }
         return resp.blob();
     }).then(function(blob) {
+        if (ttsFetchInflight !== batch) return;
         if (!blob || blob.size < 80) throw new Error('TTS: áudio vazio');
         _revokeTtsBlobUrl();
         _ttsBlobUrlCache = URL.createObjectURL(blob);
         _flushTtsFetchInflight(null, _ttsBlobUrlCache, num, key);
     }).catch(function(e) {
+        if (ttsFetchInflight !== batch) return;
         var msg = e && e.message ? e.message : String(e);
         _flushTtsFetchInflight(msg, null, num, key);
     });

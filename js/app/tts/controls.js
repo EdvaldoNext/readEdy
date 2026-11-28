@@ -20,6 +20,8 @@ function resetTtsBookmark() {
     }
     stopTtsProxyWatchdog();
     document.body.classList.remove('tts-paused');
+    ttsRewindAnchor = null;
+    ttsRewindNeedsRefetch = false;
     updateTtsSeekButtonsVisible();
 }
 
@@ -84,8 +86,142 @@ function applyTtsSeekCharIndex(charIdx) {
     return true;
 }
 
+function ttsPageSpeechText() {
+    if (ttsPageCache.pageNum === pageNum && ttsPageCache.text) return ttsPageCache.text;
+    return fullPageText || '';
+}
+
+/* Fim de frase: . ! ? … ou quebra de linha. Não corta "3.14", "Dr." nem reticências no meio. */
+function isTtsSentenceEnd(text, i) {
+    var c = text.charAt(i);
+    if (c === '\n' || c === '\r') return true;
+    if (c !== '.' && c !== '!' && c !== '?' && c !== '\u2026') return false;
+    if (c === '.' && i + 1 < text.length && text.charAt(i + 1) === '.') return false;
+    if (c === '.') {
+        var prevCh = i > 0 ? text.charAt(i - 1) : '';
+        var nextCh = i + 1 < text.length ? text.charAt(i + 1) : '';
+        if (prevCh >= '0' && prevCh <= '9' && nextCh >= '0' && nextCh <= '9') return false;
+        if (isTtsAbbreviationBefore(text, i)) return false;
+    }
+    var nx = i + 1 < text.length ? text.charAt(i + 1) : '';
+    if (!nx || nx === ' ' || nx === '\n' || nx === '\t' || nx === '\r') return true;
+    return nx === '"' || nx === '\'' || nx === ')' || nx === ']' || nx === '\u201d' || nx === '\u2019';
+}
+
+function isTtsAbbreviationBefore(text, dotIndex) {
+    var i = dotIndex - 1;
+    var word = '';
+    while (i >= 0 && /[A-Za-z\u00C0-\u00FF]/.test(text.charAt(i))) {
+        word = text.charAt(i) + word;
+        i--;
+    }
+    if (!word) return false;
+    if (word.length === 1) return true;
+    var key = word.toLowerCase();
+    return key === 'sr' || key === 'sra' || key === 'dr' || key === 'dra' || key === 'prof'
+        || key === 'etc' || key === 'av' || key === 'vol' || key === 'cap' || key === 'art'
+        || key === 'obs' || key === 'num' || key === 'pag' || key === 'p\u00e1g';
+}
+
+/* Início da frase que contém pos. O espaço depois do ponto ainda pertence à frase que fechou. */
+function ttsSentenceStartAt(text, pos) {
+    var n = text.length;
+    if (pos < 0) pos = 0;
+    if (pos > n) pos = n;
+    var start = 0;
+    for (var k = 0; k < pos; k++) {
+        if (!isTtsSentenceEnd(text, k)) continue;
+        var s = k + 1;
+        while (s < n && (text.charAt(s) === ' ' || text.charAt(s) === '\n' || text.charAt(s) === '\t' || text.charAt(s) === '\r')) s++;
+        if (s >= n || s >= pos) break;
+        start = s;
+    }
+    return start;
+}
+
+/* No meio da frase, volta ao início dela. Já no início, volta à frase anterior. */
+function previousSentenceStart(text, pos) {
+    var start = ttsSentenceStartAt(text, pos);
+    if (pos > start) return start;
+    if (start <= 0) return 0;
+    return ttsSentenceStartAt(text, start - 1);
+}
+
+function rewindBaseCharIndex() {
+    if (ttsRewindAnchor && Date.now() < ttsRewindAnchor.until) return ttsRewindAnchor.charIdx;
+    ttsRewindAnchor = null;
+    return getTtsPlaybackCharIndex();
+}
+
+/* Áudio já baixado (blob) cobre este ponto: só move o ponteiro, sem novo pedido ao servidor. */
+function seekLoadedProxyAudio(charIdx, text) {
+    if (ttsEngine !== 'proxy' || !ttsAudioEl || !text) return false;
+    var src = ttsAudioEl.src || '';
+    if (src.indexOf('blob:') !== 0) return false;
+    var duration = ttsAudioEl.duration;
+    if (!(duration > 0) || !isFinite(duration)) return false;
+    var base = (ttsProxyCharOffset > 0 && ttsProxyCharOffset < text.length) ? ttsProxyCharOffset : 0;
+    if (charIdx < base) return false;
+    var progress = _ttsProgressFromChar(charIdx, text);
+    var t = progress * duration;
+    if (t < 0) t = 0;
+    if (t > duration - 0.05) t = Math.max(0, duration - 0.05);
+    try { ttsAudioEl.currentTime = t; } catch (e) { return false; }
+    return true;
+}
+
+function restartTtsPlayback() {
+    if (ttsEngine === 'proxy') {
+        /* Link de stream não aceita seek. Gera o áudio a partir do marcador. */
+        ttsStopRequested = true;
+        if (ttsAudioEl) ttsAudioEl.pause();
+        stopTtsProxyWatchdog();
+        ttsStopRequested = false;
+        isReading = false;
+        speakLock = false;
+        speakCurrentPage();
+    } else if (ttsEngine === 'webspeech') {
+        if (_wsSynth) { try { _wsSynth.cancel(); } catch (e) {} }
+        isReading = false;
+        currentUtterance = null;
+        speakLock = false;
+        speakCurrentPage();
+    }
+}
+
+/* Grava o ponto e, se estiver tocando, continua dali.
+   Blob local: seek imediato. Caso contrário, pede o trecho de novo. */
+function moveTtsToChar(charIdx) {
+    var text = ttsPageSpeechText();
+    if (!applyTtsSeekCharIndex(charIdx)) return false;
+    var sought = seekLoadedProxyAudio(charIdx, text);
+    ttsRewindNeedsRefetch = !sought && ttsEngine === 'proxy';
+    if (!sought) ttsProxyResumeFrac = text.length ? charIdx / text.length : 0;
+    updateHighlight(charIdx, 8);
+    updateTtsSeekButtonsVisible();
+    if (isReading && !sought) restartTtsPlayback();
+    return true;
+}
+
+function skipTtsOneSentenceBack() {
+    if (!pdfDoc) return;
+    var text = (ttsPageCache.pageNum === pageNum && ttsPageCache.text) ? ttsPageCache.text : '';
+    if (!text.trim()) {
+        showTtsToast('Inicie a leitura em voz alta antes de usar ⏪ ⏩.');
+        return;
+    }
+    var pos = rewindBaseCharIndex();
+    var newPos = previousSentenceStart(text, pos);
+    if (newPos < 0) newPos = 0;
+    if (newPos > pos) newPos = pos;
+    ttsRewindAnchor = { charIdx: newPos, until: Date.now() + TTS_REWIND_TAP_MS };
+    if (newPos === pos) return;
+    moveTtsToChar(newPos);
+}
+
 function skipTtsBySeconds(deltaSec) {
     if (!pdfDoc) return;
+    ttsRewindAnchor = null;
     var text = (ttsPageCache.pageNum === pageNum && ttsPageCache.text) ? ttsPageCache.text : '';
     if (!text.trim()) {
         showTtsToast('Inicie a leitura em voz alta antes de usar ⏪ ⏩.');
@@ -110,31 +246,7 @@ function skipTtsBySeconds(deltaSec) {
     if (deltaSec < 0) approxChars = -approxChars;
     var newPos = Math.max(0, Math.min(len - 1, pos + approxChars));
 
-    if (!applyTtsSeekCharIndex(newPos)) return;
-    ttsProxyResumeFrac = len > 0 ? newPos / len : 0;
-    updateHighlight(newPos, 8);
-    updateTtsSeekButtonsVisible();
-
-    if (isReading) {
-        if (ttsEngine === 'proxy') {
-            /* NÃO usar currentTime seek (Edge Function não suporta Range requests).
-               Parar o áudio atual e reiniciar com texto fatiado a partir da nova posição. */
-            ttsStopRequested = true;       /* onpause vê ttsStopRequested=true → não aciona recover */
-            if (ttsAudioEl) ttsAudioEl.pause();
-            stopTtsProxyWatchdog();
-            ttsStopRequested = false;
-            isReading = false;
-            speakLock = false;
-            speakCurrentPage();            /* lerá ttsResumeCharOffset=newPos e fatiará o texto */
-        } else if (ttsEngine === 'webspeech') {
-            if (_wsSynth) { try { _wsSynth.cancel(); } catch (e) {} }
-            isReading = false;
-            currentUtterance = null;
-            speakLock = false;
-            speakCurrentPage();
-        }
-    }
-    /* Se pausado: ttsResumeCharOffset atualizado — ao retomar vai do novo ponto */
+    moveTtsToChar(newPos);
 }
 
 function setTtsButtonsState(state) {

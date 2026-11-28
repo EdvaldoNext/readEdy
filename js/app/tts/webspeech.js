@@ -138,7 +138,7 @@ function _executeSpeechWebSpeech(text, ranges) {
         _clearTtsWatchdog();
         var code = (ev && ev.error) ? String(ev.error).toLowerCase() : '';
         var isSilent = code === 'interrupted' || code === 'canceled' || code === 'cancelled';
-        if (isSilent && utteranceStarted) return;
+        if (isSilent) return;
         if (!isSilent) console.warn('TTS WebSpeech onerror:', ev.error);
         stopTTS();
         if (code === 'not-allowed') showTtsToast('Leitura bloqueada pelo browser. Toque em Ouvir para tentar novamente.');

@@ -102,3 +102,20 @@ function _ttsCharFromProgress(progress, text) {
     }
     return res;
 }
+
+/* Inverso de _ttsCharFromProgress: início do caractere → progresso 0..1 do áudio atual. */
+function _ttsProgressFromChar(charIdx, text) {
+    var n = text ? text.length : 0;
+    if (n <= 0) return 0;
+    var base = (ttsProxyCharOffset > 0 && ttsProxyCharOffset < n) ? (ttsProxyCharOffset | 0) : 0;
+    var cum = _ttsGetTimeMap(text);
+    var span = cum[n] - cum[base];
+    if (span <= 0) return 0;
+    var idx = charIdx | 0;
+    if (idx < base) idx = base;
+    if (idx > n) idx = n;
+    var p = (cum[idx] - cum[base]) / span;
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    return p;
+}

@@ -406,6 +406,7 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
     }
     ttsProxyResumeFrac = resumeFrac;
     ttsProxyCharOffset = charOffset;
+    ttsRewindNeedsRefetch = false;
 
     fullPageText = capturedText;
     ttsLastFullTextLen = capturedText.length;
@@ -549,6 +550,9 @@ function tryResumePausedProxyTts() {
     /* Se o áudio atual é fatiado (após um skip), não tentar retomar — deixar speakCurrentPage
        gerar novo áudio fatiado a partir de ttsResumeCharOffset (posição correta). */
     if (ttsProxyCharOffset > 0) return false;
+
+    /* Retrocesso em link sem seek: o ponteiro antigo não vale. Gera o trecho de novo. */
+    if (ttsRewindNeedsRefetch) return false;
 
     /* Áudio completo (pausa simples): retomar do ponto onde pausou sem nova requisição. */
     document.body.classList.remove('tts-paused');

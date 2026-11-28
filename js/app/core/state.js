@@ -174,6 +174,14 @@ var ttsProxyCharOffset = 0; /* chars do texto completo antes do início do áudi
 
 var TTS_SKIP_SECONDS = 15;
 
+/* Toques seguidos no retrocesso: cada um volta mais uma frase a partir do último ponto. */
+var ttsRewindAnchor = null;
+
+var TTS_REWIND_TAP_MS = 2500;
+
+/* O marcador mudou e o áudio atual não foi reposicionado (link sem seek). */
+var ttsRewindNeedsRefetch = false;
+
 var TTS_HIGHLIGHT_MS = 110;
 
 var ttsPdfHighlightLast = { start: -1, end: -1 };
