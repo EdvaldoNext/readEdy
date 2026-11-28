@@ -21,31 +21,15 @@
         return email === PANEL_EMAIL && (user.app_metadata || {}).role === 'admin';
     }
 
-    function maskEmail(email) {
-        var value = String(email || '').trim();
-        if (!value || value.indexOf('•') !== -1) return value || '—';
-        var at = value.indexOf('@');
-        if (at <= 0) return '••••';
-        var name = value.slice(0, at);
-        var domain = value.slice(at + 1);
-        var dot = domain.lastIndexOf('.');
-        var host = dot > 0 ? domain.slice(0, dot) : domain;
-        var tld = dot > 0 ? domain.slice(dot) : '';
-        return name.slice(0, 1) + '•••@' + (host.slice(0, 1) || '•') + '•••' + tld;
-    }
-
     function shownEmail(row) {
-        var email = row.email || '';
-        if (emailsRevealed) return email || row.display_name || '—';
-        if (email.indexOf('@') !== -1) return maskEmail(email);
-        if (email) return email;
-        return '••••';
+        if (!emailsRevealed) return '••••••••';
+        return row.email || row.display_name || '—';
     }
 
     function shownName(row) {
+        if (!emailsRevealed) return '';
         var name = row.display_name || '';
         if (!name || name === row.email) return '';
-        if (!emailsRevealed && name.indexOf('@') !== -1) return maskEmail(name);
         return name;
     }
 
@@ -329,6 +313,7 @@
             if (!matchesFilter(bucket, activeFilter)) return;
             var email = String(row.email || '');
             var name = String(row.display_name || '');
+            if (query && !emailsRevealed) return;
             if (query && email.toLowerCase().indexOf(query) === -1 && name.toLowerCase().indexOf(query) === -1) return;
             shown.push(row);
         });

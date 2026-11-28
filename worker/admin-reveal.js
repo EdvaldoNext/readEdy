@@ -19,22 +19,14 @@ const REVEAL_MS = 8 * 60 * 60 * 1000;
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const ATTEMPT_MAX = 8;
 
+const HIDDEN_PERSON = "••••••••";
+
 function maskEmail(email) {
-  const value = String(email || "").trim();
-  const at = value.indexOf("@");
-  if (at <= 0) return value ? "••••" : "";
-  const name = value.slice(0, at);
-  const domain = value.slice(at + 1);
-  const dot = domain.lastIndexOf(".");
-  const host = dot > 0 ? domain.slice(0, dot) : domain;
-  const tld = dot > 0 ? domain.slice(dot) : "";
-  return `${name.slice(0, 1)}•••@${(host.slice(0, 1) || "•")}•••${tld}`;
+  return String(email || "").trim() ? HIDDEN_PERSON : "";
 }
 
 function maskLabel(value) {
-  const text = String(value || "");
-  if (!text || !text.includes("@")) return text;
-  return maskEmail(text);
+  return String(value || "").trim() ? HIDDEN_PERSON : "";
 }
 
 export function maskAccountRows(rows) {
