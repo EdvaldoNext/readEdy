@@ -147,6 +147,28 @@ function previousSentenceStart(text, pos) {
     return ttsSentenceStartAt(text, start - 1);
 }
 
+/* Sempre a frase seguinte. No fim da página, fica onde está. */
+function nextSentenceStart(text, pos) {
+    var n = text.length;
+    if (pos < 0) pos = 0;
+    if (pos > n) pos = n;
+    var s0 = pos;
+    while (s0 < n && (text.charAt(s0) === ' ' || text.charAt(s0) === '\n' || text.charAt(s0) === '\t' || text.charAt(s0) === '\r')) s0++;
+    if (s0 > pos && s0 < n) {
+        var b = pos - 1;
+        while (b >= 0 && (text.charAt(b) === ' ' || text.charAt(b) === '\n' || text.charAt(b) === '\t' || text.charAt(b) === '\r')) b--;
+        if (b >= 0 && isTtsSentenceEnd(text, b)) return s0;
+    }
+    for (var k = pos; k < n; k++) {
+        if (!isTtsSentenceEnd(text, k)) continue;
+        var s = k + 1;
+        while (s < n && (text.charAt(s) === ' ' || text.charAt(s) === '\n' || text.charAt(s) === '\t' || text.charAt(s) === '\r')) s++;
+        if (s < n && s > pos) return s;
+        return pos;
+    }
+    return pos;
+}
+
 function rewindBaseCharIndex() {
     if (ttsRewindAnchor && Date.now() < ttsRewindAnchor.until) return ttsRewindAnchor.charIdx;
     ttsRewindAnchor = null;
@@ -214,6 +236,22 @@ function skipTtsOneSentenceBack() {
     var newPos = previousSentenceStart(text, pos);
     if (newPos < 0) newPos = 0;
     if (newPos > pos) newPos = pos;
+    ttsRewindAnchor = { charIdx: newPos, until: Date.now() + TTS_REWIND_TAP_MS };
+    if (newPos === pos) return;
+    moveTtsToChar(newPos);
+}
+
+function skipTtsOneSentenceForward() {
+    if (!pdfDoc) return;
+    var text = (ttsPageCache.pageNum === pageNum && ttsPageCache.text) ? ttsPageCache.text : '';
+    if (!text.trim()) {
+        showTtsToast('Inicie a leitura em voz alta antes de usar ⏪ ⏩.');
+        return;
+    }
+    var pos = rewindBaseCharIndex();
+    var newPos = nextSentenceStart(text, pos);
+    if (newPos < pos) newPos = pos;
+    if (newPos > text.length) newPos = text.length;
     ttsRewindAnchor = { charIdx: newPos, until: Date.now() + TTS_REWIND_TAP_MS };
     if (newPos === pos) return;
     moveTtsToChar(newPos);

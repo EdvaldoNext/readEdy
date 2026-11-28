@@ -174,7 +174,7 @@ var ttsProxyCharOffset = 0; /* chars do texto completo antes do início do áudi
 
 var TTS_SKIP_SECONDS = 15;
 
-/* Toques seguidos no retrocesso: cada um volta mais uma frase a partir do último ponto. */
+/* Toques seguidos: cada um anda mais uma frase a partir do último ponto. */
 var ttsRewindAnchor = null;
 
 var TTS_REWIND_TAP_MS = 2500;

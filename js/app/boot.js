@@ -230,7 +230,7 @@ if (btnTtsSkipBack) {
 }
 
 if (btnTtsSkipFwd) {
-    btnTtsSkipFwd.addEventListener('click', function() { skipTtsBySeconds(TTS_SKIP_SECONDS); });
+    btnTtsSkipFwd.addEventListener('click', function() { skipTtsOneSentenceForward(); });
 }
 
 window.addEventListener('resize', function() {
