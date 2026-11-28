@@ -1,4 +1,4 @@
-import { execute, one, transaction } from "./db.js";
+import { execute, many, one, transaction } from "./db.js";
 import {
   addMs,
   allowedRedirect,
@@ -20,6 +20,13 @@ import {
 const ACCESS_MS = 60 * 60 * 1000;
 const REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
 const LINK_MS = 60 * 60 * 1000;
+const RECOVERY_GAP_MS = 60 * 1000;
+const RECOVERY_WINDOW_MS = 60 * 60 * 1000;
+const RECOVERY_MAX = 3;
+const RECOVERY_IP_WINDOW_MS = 15 * 60 * 1000;
+const RECOVERY_IP_MAX = 8;
+const DEFAULT_EMAIL_FROM = "ReadEdy <acesso@mail.edvaldoprieto.com.br>";
+const recoveryIpHits = new Map();
 
 function publicUser(row) {
   if (!row) return null;
@@ -134,19 +141,27 @@ function redirectWithSession(target, session, type) {
   return Response.redirect(url.toString(), 302);
 }
 
-async function sendEmail(env, to, subject, html) {
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function sendEmail(env, { to, subject, html, text, idempotencyKey }) {
   const key = secret(env, "RESEND_API_KEY");
-  if (!key) {
-    throw fail("Envio de e-mail não configurado. Use e-mail e senha, ou peça para configurar o remetente.", 503);
-  }
-  const from = secret(env, "AUTH_EMAIL_FROM") || "ReadEdy <onboarding@resend.dev>";
+  if (!key) throw fail("Envio de e-mail não configurado.", 503);
+  const from = secret(env, "AUTH_EMAIL_FROM") || DEFAULT_EMAIL_FROM;
+  const headers = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+  };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from, to: [to], subject, html }),
+    headers,
+    body: JSON.stringify({ from, to: [to], subject, html, text }),
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -156,27 +171,38 @@ async function sendEmail(env, to, subject, html) {
 }
 
 function emailHtml(title, text, link, label) {
-  return `<div style="font-family:Arial,sans-serif;background:#0a0b10;padding:32px 16px;color:#fff">
+  const safeTitle = escapeHtml(title);
+  const safeText = escapeHtml(text);
+  const safeLink = escapeHtml(link);
+  const safeLabel = escapeHtml(label);
+  return `<div lang="pt-BR" style="font-family:Arial,sans-serif;background:#0a0b10;padding:32px 16px;color:#fff">
+    <div style="display:none;max-height:0;overflow:hidden">${safeText}</div>
     <div style="max-width:480px;margin:0 auto;background:#161821;border:1px solid #2a2d3a;border-radius:16px;padding:28px 24px">
       <div style="font-size:28px;font-weight:800;margin-bottom:16px">ReadEdy</div>
-      <h1 style="font-size:22px;margin:0 0 12px">${title}</h1>
-      <p style="color:#c9cdd8;line-height:1.55">${text}</p>
-      <p style="text-align:center;margin:24px 0"><a href="${link}" style="display:inline-block;background:#F8991D;color:#111;font-weight:800;text-decoration:none;padding:14px 28px;border-radius:999px">${label}</a></p>
+      <h1 style="font-size:22px;margin:0 0 12px">${safeTitle}</h1>
+      <p style="color:#c9cdd8;line-height:1.55;font-size:16px">${safeText}</p>
+      <p style="text-align:center;margin:24px 0"><a href="${safeLink}" style="display:inline-block;background:#F8991D;color:#111;font-weight:800;text-decoration:none;padding:14px 28px;border-radius:999px">${safeLabel}</a></p>
+      <p style="color:#8b90a0;font-size:13px;line-height:1.5">Se o botão não abrir, copie este link:<br><a href="${safeLink}" style="color:#F8991D;word-break:break-all">${safeLink}</a></p>
       <p style="color:#8b90a0;font-size:13px">Se você não pediu este acesso, ignore este e-mail.</p>
     </div>
   </div>`;
+}
+
+function emailText(title, text, link) {
+  return `ReadEdy\n\n${title}\n\n${text}\n\n${link}\n\nSe você não pediu este acesso, ignore este e-mail.\n`;
 }
 
 async function issueLink(request, env, email, purpose, redirectTo) {
   const user = await one(env, "SELECT id, email FROM users WHERE email = ?", [email]);
   if (!user && purpose === "recovery") return;
   const token = randomToken(32);
+  const id = crypto.randomUUID();
   await execute(
     env,
     `INSERT INTO auth_one_time_tokens (id, user_id, email, token_hash, purpose, expires_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
     [
-      crypto.randomUUID(),
+      id,
       user ? user.id : null,
       email,
       await sha256Hex(token),
@@ -185,12 +211,52 @@ async function issueLink(request, env, email, purpose, redirectTo) {
     ],
   );
   const origin = secret(env, "AUTH_PUBLIC_URL") || new URL(request.url).origin;
-  const link = `${origin.replace(/\/$/, "")}/auth/v1/verify?token=${encodeURIComponent(token)}&type=${purpose === "recovery" ? "recovery" : "magiclink"}&redirect_to=${encodeURIComponent(redirectTo)}`;
+  const kind = purpose === "recovery" ? "recovery" : "magiclink";
+  const link = `${origin.replace(/\/$/, "")}/auth/v1/verify?token=${encodeURIComponent(token)}&type=${kind}&redirect_to=${encodeURIComponent(redirectTo)}`;
   const title = purpose === "recovery" ? "Redefinir senha" : "Seu link de acesso";
   const text = purpose === "recovery"
-    ? "Use o botão abaixo para escolher uma nova senha. O link expira em breve e só pode ser usado uma vez."
-    : "Use o botão abaixo para entrar no ReadEdy. O link expira em breve e só pode ser usado uma vez.";
-  await sendEmail(env, email, `ReadEdy — ${title}`, emailHtml(title, text, link, purpose === "recovery" ? "Redefinir senha" : "Entrar no ReadEdy"));
+    ? "Use o link abaixo para escolher uma nova senha. Ele expira em 1 hora e só pode ser usado uma vez."
+    : "Use o link abaixo para entrar no ReadEdy. Ele expira em 1 hora e só pode ser usado uma vez.";
+  const label = purpose === "recovery" ? "Redefinir senha" : "Entrar no ReadEdy";
+  await sendEmail(env, {
+    to: email,
+    subject: `ReadEdy — ${title}`,
+    html: emailHtml(title, text, link, label),
+    text: emailText(title, text, link),
+    idempotencyKey: `${purpose === "recovery" ? "password-reset" : "magic-link"}/${id}`,
+  });
+}
+
+function recoveryIpLimited(request) {
+  const ip = request.headers.get("cf-connecting-ip") || "local";
+  const now = Date.now();
+  if (recoveryIpHits.size > 500) {
+    for (const [key, bucket] of recoveryIpHits) {
+      if (bucket.resetAt <= now) recoveryIpHits.delete(key);
+    }
+  }
+  const bucket = recoveryIpHits.get(ip);
+  if (!bucket || bucket.resetAt <= now) {
+    recoveryIpHits.set(ip, { count: 1, resetAt: now + RECOVERY_IP_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > RECOVERY_IP_MAX;
+}
+
+async function recoveryCoolingDown(env, email) {
+  const since = new Date(Date.now() - RECOVERY_WINDOW_MS).toISOString();
+  const rows = await many(
+    env,
+    `SELECT created_at FROM auth_one_time_tokens
+     WHERE email = ? AND purpose = 'recovery' AND created_at > ?
+     ORDER BY created_at DESC`,
+    [email, since],
+  );
+  if (!rows.length) return false;
+  if (rows.length >= RECOVERY_MAX) return true;
+  const latest = Date.parse(rows[0].created_at);
+  return Number.isFinite(latest) && Date.now() - latest < RECOVERY_GAP_MS;
 }
 
 async function signUp(request, env) {
@@ -288,10 +354,22 @@ async function updatePassword(request, env) {
   if (password.length < 6) throw fail("A senha precisa ter no mínimo 6 caracteres", 400);
   const pepper = secret(env, "AUTH_SECRET");
   if (!pepper) throw fail("Auth não configurada", 503);
-  await execute(env, "UPDATE users SET encrypted_password = ? WHERE id = ?", [
+  const now = nowIso();
+  await execute(env, "UPDATE users SET encrypted_password = ?, updated_at = ? WHERE id = ?", [
     await hashPassword(password, pepper),
+    now,
     user.id,
   ]);
+  const token = bearer(request);
+  if (token && token !== "readedy-public") {
+    await execute(
+      env,
+      `UPDATE auth_sessions
+       SET revoked_at = ?
+       WHERE user_id = ? AND revoked_at IS NULL AND token_hash != ?`,
+      [now, user.id, await sha256Hex(token)],
+    );
+  }
   return json({ user: publicUser(user) });
 }
 
@@ -335,8 +413,18 @@ async function recovery(request, env) {
   const body = await readJson(request);
   const email = cleanEmail(body.email);
   if (!email || !email.includes("@")) throw fail("Informe o e-mail", 400);
+  if (!secret(env, "RESEND_API_KEY")) throw fail("Envio de e-mail não configurado.", 503);
+  if (recoveryIpLimited(request)) {
+    throw fail("Aguarde um minuto e tente enviar o e-mail de novo.", 429);
+  }
   const redirectTo = allowedRedirect(env, body.redirect_to);
-  await issueLink(request, env, email, "recovery", redirectTo);
+  const user = await one(env, "SELECT id FROM users WHERE email = ?", [email]);
+  if (!user || await recoveryCoolingDown(env, email)) return json({ ok: true });
+  try {
+    await issueLink(request, env, email, "recovery", redirectTo);
+  } catch (error) {
+    console.error("[auth recovery]", error.status || 500, error.message || error);
+  }
   return json({ ok: true });
 }
 

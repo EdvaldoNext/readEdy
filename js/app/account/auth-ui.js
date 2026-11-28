@@ -120,11 +120,16 @@ function syncPasswordFormCopy() {
     var lead = document.getElementById('home-password-lead');
     var cancel = document.getElementById('home-password-cancel');
     var changing = passwordFormMode === 'change';
-    if (title) title.textContent = changing ? 'Alterar senha' : 'Definir senha';
+    var recovering = passwordFormMode === 'recovery';
+    if (title) {
+        title.textContent = changing ? 'Alterar senha' : (recovering ? 'Nova senha' : 'Definir senha');
+    }
     if (lead) {
         lead.textContent = changing
             ? 'Digite a nova senha para esta conta.'
-            : 'Crie uma senha para entrar com e-mail da próxima vez.';
+            : (recovering
+                ? 'Escolha uma nova senha para entrar com e-mail.'
+                : 'Crie uma senha para entrar com e-mail da próxima vez.');
     }
     if (cancel) {
         if (changing) cancel.classList.remove('hidden');
