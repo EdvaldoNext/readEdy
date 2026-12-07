@@ -140,6 +140,17 @@ var pdfZoom = (function() {
     return (isNaN(v) || v < PDF_ZOOM_MIN || v > PDF_ZOOM_MAX) ? 1.0 : v;
 }());
 
+/* Teto de pixels do canvas com zoom (iOS recusa canvas acima de ~16 M px). */
+var PDF_MAX_CANVAS_PIXELS = 8000000;
+
+/* Margens brancas detetadas por página: { doc, boxes: { [pageNum]: {x,y,w,h} } } */
+var pdfContentBoxCache = { doc: null, boxes: {} };
+
+/* Posição de leitura a manter enquanto o zoom redesenha a página. */
+var pdfZoomScrollAnchor = null;
+
+var LS_AUTO_HIDE_CHROME = 'readera-auto-hide-chrome';
+
 var ttsCharRanges = [];
 
 var ttsPageCache = { pageNum: null, text: '', ranges: [] };

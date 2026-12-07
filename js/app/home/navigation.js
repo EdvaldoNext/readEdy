@@ -97,6 +97,8 @@ function openHomeView(tab, userInitiated) {
         showNotification('Crie a conta e pague para usar o ReadEdy.', true);
     }
     closeMobileNav();
+    /* Não deixar a Home presa em tela cheia + paisagem travada */
+    if (landscapeLockActive) toggleVirtualLandscape();
     homeView = true;
     applyShellState();
     setHomeTab(tab);

@@ -1024,6 +1024,19 @@
                 box-shadow: none;
                 border-radius: 0;
             }
+            /* Zoom (A+): página mais larga que a tela rola para os lados; mais estreita fica centrada */
+            body.pdf-zoomed.pdf-is-open #pdf-render-area {
+                -webkit-box-align: start;
+                -webkit-align-items: flex-start;
+                -ms-flex-align: start;
+                align-items: flex-start;
+            }
+            body.pdf-zoomed.pdf-is-open #pdf-render-area .pdf-page-wrap {
+                margin: 0 auto !important;
+            }
+            body.pdf-zoomed.pdf-is-open #viewer-container {
+                overflow-x: auto !important;
+            }
         }
 
         /* ── Modo leitura larga (mobile): PDF mais largo, SEM girar a UI ── */
@@ -3951,3 +3964,28 @@
             color: #1e8f4a;
         }
         .home-library-offline:disabled { opacity: 0.6; cursor: default; }
+
+        /* Botões sobre o PDF esmaecem após 10 s sem toque; só opacidade — a página não se mexe */
+        .reader-topbar,
+        .reader-float-left,
+        #reader-scroll-nav,
+        #nav-controls {
+            -webkit-transition: opacity 0.6s ease;
+            transition: opacity 0.6s ease;
+        }
+        body.chrome-idle.pdf-is-open .reader-topbar,
+        body.chrome-idle.pdf-is-open .reader-float-left,
+        body.chrome-idle.pdf-is-open #reader-scroll-nav,
+        body.chrome-idle.pdf-is-open #nav-controls {
+            opacity: 0 !important;
+        }
+        body.chrome-idle.pdf-is-open .reader-topbar,
+        body.chrome-idle.pdf-is-open .reader-topbar *,
+        body.chrome-idle.pdf-is-open .reader-float-left,
+        body.chrome-idle.pdf-is-open .reader-float-left *,
+        body.chrome-idle.pdf-is-open #reader-scroll-nav,
+        body.chrome-idle.pdf-is-open #reader-scroll-nav *,
+        body.chrome-idle.pdf-is-open #nav-controls,
+        body.chrome-idle.pdf-is-open #nav-controls * {
+            pointer-events: none !important;
+        }

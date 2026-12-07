@@ -20,7 +20,7 @@
     <script src="config.js?v=20261031b"></script>
     <!-- ?v= força o navegador/CDN a buscar a versão nova a cada deploy.
          Ao alterar css/app.css, incremente este valor (os módulos JS têm o próprio ?v= mais abaixo). -->
-    <link rel="stylesheet" href="./css/app.css?v=20261128e">
+    <link rel="stylesheet" href="./css/app.css?v=20261206z">
 </head>
 <body>
 
@@ -139,6 +139,8 @@
                         </div>
                     </div>
                     <p class="panel-hint">Atalho: digite o número e Enter ou toque em Ir.</p>
+                    <label class="settings-row"><input type="checkbox" id="opt-auto-hide-chrome" checked><span class="settings-row-text">Esconder botões após 10 s sem tocar</span></label>
+                    <p class="panel-hint">Deixa só a página na tela. Toque na tela para os botões voltarem.</p>
                 </section>
                 <section class="settings-group">
                     <h2 class="settings-group-title">Voz alta</h2>
@@ -707,10 +709,11 @@
      Ao alterar qualquer módulo, incremente o ?v= (ou use o mesmo valor em todos). -->
 <script src="./js/app/core/polyfills.js?v=20261031d"></script>
 <script src="./js/app/core/utils.js?v=20261031d"></script>
-<script src="./js/app/core/state.js?v=20261128e"></script>
+<script src="./js/app/core/state.js?v=20261206z"></script>
 <script src="./js/app/ui/base.js?v=20261031d"></script>
-<script src="./js/app/ui/layout.js?v=20261031d"></script>
-<script src="./js/app/ui/settings.js?v=20261128e"></script>
+<script src="./js/app/ui/layout.js?v=20261206z"></script>
+<script src="./js/app/ui/settings.js?v=20261206z"></script>
+<script src="./js/app/ui/idle-chrome.js?v=20261206z"></script>
 <script src="./js/app/tts/engine.js?v=20261031d"></script>
 <script src="./js/app/tts/webspeech.js?v=20261128a"></script>
 <script src="./js/app/tts/rate.js?v=20261128e"></script>
@@ -729,11 +732,11 @@
 <script src="./js/app/home/stats.js?v=20261031d"></script>
 <script src="./js/app/home/library.js?v=20261031d"></script>
 <script src="./js/app/home/favorites-notes.js?v=20261031d"></script>
-<script src="./js/app/home/navigation.js?v=20261031d"></script>
+<script src="./js/app/home/navigation.js?v=20261206z"></script>
 <script src="./js/app/home/lists.js?v=20261031d"></script>
 <script src="./js/app/home/wire.js?v=20261031d"></script>
 <script src="./js/app/reader/pdf-loader.js?v=20261031d"></script>
-<script src="./js/app/reader/render.js?v=20261102a"></script>
+<script src="./js/app/reader/render.js?v=20261206z"></script>
 <script src="./js/app/offline/store.js?v=20261206a"></script>
 <script src="./js/app/offline/library.js?v=20261206a"></script>
 <script src="./js/app/offline/voice.js?v=20261206c"></script>

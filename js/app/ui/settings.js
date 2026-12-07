@@ -102,7 +102,7 @@ function wireSettingsUi() {
             if (!confirm('Restaurar as opções ao padrão neste aparelho?\n\nA página será recarregada.')) return;
             ['readera-theme','readera-hide-chrome','readera-reading-mode','readera-tts-highlight','readera-tts-highlight-style',
              LS_AUTO_CLOUD,LS_RESUME_CLOUD,LS_LAST_CLOUD_DOC,'readera-voice-key',LS_TTS_ENGINE,
-             'readera-speed','readera-continuous']
+             'readera-speed','readera-continuous',LS_PDF_ZOOM,LS_AUTO_HIDE_CHROME]
                 .forEach(function(k) { safeStorage.removeItem(k); });
             location.reload();
         });
@@ -167,6 +167,8 @@ function wireSettingsUi() {
             if (resumeClCb) safeStorage.setItem(LS_RESUME_CLOUD, resumeClCb.checked ? '1' : '0');
             var ocrCb2 = document.getElementById('opt-ocr-scan');
             if (ocrCb2)     safeStorage.setItem('readera-ocr-scan', ocrCb2.checked ? '1' : '0');
+            var idleCb2 = document.getElementById('opt-auto-hide-chrome');
+            if (idleCb2)    safeStorage.setItem(LS_AUTO_HIDE_CHROME, idleCb2.checked ? '1' : '0');
 
             /* Feedback visual antes de recarregar */
             saveSettingsBtn.textContent = '✔ Salvando…';
