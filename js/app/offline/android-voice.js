@@ -64,15 +64,20 @@ function androidStartHighlight(speakText, charOffset, rate, gen) {
     if (typeof _ttsGetTimeMap !== 'function' || typeof updateHighlight !== 'function') return;
     var cum = _ttsGetTimeMap(speakText);
     var total = cum[speakText.length] || speakText.length || 1;
-    var unitsPerSec = 11 * (Number(rate) || 1);
-    var t0 = Date.now();
+    var progressUnits = 0;
+    var lastTick = Date.now();
     androidHlTimer = setInterval(function() {
-        if (androidSawBoundary || gen !== androidSpeakGen) {
+        if (gen !== androidSpeakGen) {
             androidStopHighlight();
             return;
         }
-        var elapsed = (Date.now() - t0) / 1000;
-        var target = elapsed * unitsPerSec;
+        var now = Date.now();
+        var dt = (now - lastTick) / 1000;
+        lastTick = now;
+        if (dt > 0.5) dt = 0.5;
+        var liveRate = typeof _ttsRate === 'function' ? _ttsRate() : (Number(rate) || 1);
+        progressUnits += dt * 11 * liveRate;
+        var target = progressUnits;
         if (target > total) target = total;
         var lo = 0;
         var hi = speakText.length;
@@ -150,8 +155,8 @@ function androidSpeakWebSpeech(speakText, ranges, fullText, utteranceCharOffset)
     var rate = typeof _ttsRate === 'function' ? _ttsRate() : 1;
     var started = false;
     var ended = 0;
-    androidArmKeepAlive(gen);
     try { if (_wsSynth.paused) _wsSynth.resume(); } catch (e) {}
+    if (typeof offlinePrefetchPageText === 'function') offlinePrefetchPageText(pageNum);
 
     /* Todas as falas entram na fila ainda dentro do toque. O Android descarta fala pedida depois. */
     for (var i = 0; i < parts.length; i++) {
@@ -171,7 +176,6 @@ function androidSpeakWebSpeech(speakText, ranges, fullText, utteranceCharOffset)
             };
             utterance.onboundary = function(ev) {
                 if (gen !== androidSpeakGen) return;
-                androidSawBoundary = true;
                 if (!ev || ev.charIndex == null) return;
                 var cl = (ev.charLength != null && ev.charLength > 0) ? ev.charLength : 1;
                 ttsAbsCharEnd = partOffset + ev.charIndex + cl;
