@@ -3931,3 +3931,23 @@
             .auth-tagline { font-size: 0.88rem; }
             body.access-locked .auth-glass { width: 100%; max-height: none; }
         }
+
+        .home-library-offline {
+            border: none;
+            background: rgba(248,153,29,0.15);
+            color: var(--home-accent);
+            border-radius: 8px;
+            padding: 8px 10px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-weight: 700;
+            white-space: nowrap;
+            -webkit-flex-shrink: 0;
+            -ms-flex-negative: 0;
+            flex-shrink: 0;
+        }
+        .home-library-offline.is-saved {
+            background: rgba(39,174,96,0.16);
+            color: #1e8f4a;
+        }
+        .home-library-offline:disabled { opacity: 0.6; cursor: default; }

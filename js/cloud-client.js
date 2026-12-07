@@ -154,6 +154,10 @@ window.ReadEdyCloud = (function() {
             var ms = session.expires_at * 1000 - Date.now() - 60000;
             if (ms < 5000) ms = 5000;
             refreshTimer = setTimeout(function() {
+                if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                    scheduleRefresh();
+                    return;
+                }
                 refresh().catch(function() { emit('SIGNED_OUT', null); });
             }, ms);
         }
@@ -161,6 +165,11 @@ window.ReadEdyCloud = (function() {
         function ensureFresh() {
             var current = session || loadStored();
             if (!current) return Promise.resolve(null);
+            /* Sem rede, a sessão já gravada continua. O refresh do token fica para quando voltar a internet. */
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                if (!session) persist(current);
+                return Promise.resolve(current);
+            }
             if (current.expires_at && current.expires_at * 1000 - Date.now() < 30000 && current.refresh_token) {
                 session = current;
                 return refresh().catch(function() {
