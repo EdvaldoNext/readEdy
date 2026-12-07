@@ -80,6 +80,10 @@ function _executeSpeechWebSpeech(text, ranges) {
     ttsAbsCharEnd = resumeFrom;
     ttsCharRanges = ranges;
     fullPageText = text;
+    /* Android: fila curta + tarja por tempo. No Windows esta função devolve false e o fluxo abaixo segue igual. */
+    if (typeof androidSpeakWebSpeech === 'function' && androidSpeakWebSpeech(speakText, ranges, text, utteranceCharOffset)) {
+        return;
+    }
     var utterance = new SpeechSynthesisUtterance(speakText);
     var utteranceStarted = false;
     currentUtterance = utterance;

@@ -15,6 +15,10 @@ function offlineLocalVoices() {
 
 function offlineDeviceVoice() {
     var voices = offlineLocalVoices();
+    /* No Android a voz instalada muitas vezes não vem marcada como local. */
+    if (!voices.length && /Android/i.test(navigator.userAgent || '') && _wsSynth && _wsSynth.getVoices) {
+        voices = _wsSynth.getVoices().filter(function(v) { return v && v.lang; });
+    }
     var pt = voices.filter(function(v) { return /^pt/i.test(v.lang); })[0];
     return pt || voices[0] || null;
 }

@@ -1,7 +1,7 @@
 /* ReadEdy · service worker
    Com internet, a rede responde como hoje.
    Sem internet, devolve a cópia já visitada da página, do CSS e do JS. */
-var SHELL_CACHE = 'readedy-shell-v2';
+var SHELL_CACHE = 'readedy-shell-v3';
 
 var SHELL_URLS = [
     './',
@@ -49,7 +49,8 @@ var SHELL_URLS = [
     './js/app/reader/render.js?v=20261102a',
     './js/app/offline/store.js?v=20261206a',
     './js/app/offline/library.js?v=20261206a',
-    './js/app/offline/voice.js?v=20261206b',
+    './js/app/offline/voice.js?v=20261206c',
+    './js/app/offline/android-voice.js?v=20261206c',
     './js/app/offline/shell.js?v=20261206a',
     './js/app/boot.js?v=20261128d'
 ];
