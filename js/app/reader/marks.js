@@ -301,6 +301,49 @@ function sliceOfSpan(range, span) {
     return [Number(span.dataset.itemIndex), start, end];
 }
 
+function quoteFromSlices(layer, slices) {
+    var parts = [];
+    for (var i = 0; i < slices.length; i++) {
+        var slice = slices[i];
+        var span = layer.querySelector('span[data-item-index="' + slice[0] + '"]');
+        if (!span) continue;
+        var text = span.textContent || '';
+        var end = slice[2] >= 0 ? slice[2] : text.length;
+        var bit = text.slice(slice[1] || 0, end);
+        if (!bit) continue;
+        parts.push({
+            text: bit,
+            top: parseFloat(span.style.top) || 0,
+            left: parseFloat(span.style.left) || 0,
+            height: parseFloat(span.style.height) || parseFloat(span.style.fontSize) || 12
+        });
+    }
+    parts.sort(function(a, b) {
+        var dy = (a.top + a.height) - (b.top + b.height);
+        if (Math.abs(dy) > Math.max(4, a.height * 0.45)) return a.top - b.top;
+        return a.left - b.left;
+    });
+    var out = '';
+    var prev = null;
+    for (var p = 0; p < parts.length; p++) {
+        var part = parts[p];
+        if (!prev) {
+            out = part.text;
+            prev = part;
+            continue;
+        }
+        var lineGap = Math.abs((part.top + part.height) - (prev.top + prev.height));
+        var newLine = lineGap > Math.max(4, prev.height * 0.55);
+        var last = prev.text.charAt(prev.text.length - 1);
+        var first = part.text.charAt(0);
+        if (newLine) out += '\n' + part.text;
+        else if (/\s/.test(last) || /\s/.test(first) || last === '-' || last === '\u00AD') out += part.text;
+        else out += ' ' + part.text;
+        prev = part;
+    }
+    return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function selectedMarkPieces() {
     var sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -317,7 +360,8 @@ function selectedMarkPieces() {
         var slice = sliceOfSpan(range, spans[i]);
         if (slice) indexes.push(slice);
     }
-    var quote = String(sel.toString() || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+    var quote = quoteFromSlices(layer, indexes);
+    if (!quote) quote = String(sel.toString() || '').replace(/[ \t]+/g, ' ').trim();
     if (!quote || !indexes.length) return null;
     return { quote: quote, itemIndexes: indexes };
 }
@@ -458,7 +502,7 @@ function saveMarkColor(color) {
             documentId: cloudDocumentId,
             page: pageNum,
             color: color,
-            quote: piece.quote,
+            quote: piece.quote.length > 2000 ? piece.quote.slice(0, 2000) : piece.quote,
             itemIndexes: piece.itemIndexes,
             createdAt: new Date().toISOString()
         };
