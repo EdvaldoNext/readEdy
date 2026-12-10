@@ -54,8 +54,8 @@ function normalizeMark(row) {
     if (!Array.isArray(indexes)) indexes = [];
     var clean = [];
     for (var i = 0; i < indexes.length && clean.length < 400; i++) {
-        var n = Number(indexes[i]);
-        if (n >= 0 && n === Math.floor(n)) clean.push(n);
+        var slice = normalizeMarkSlice(indexes[i]);
+        if (slice) clean.push(slice);
     }
     var color = MARK_COLORS.indexOf(row.color) !== -1 ? row.color : 'yellow';
     return {
@@ -223,12 +223,82 @@ function hideMarkPopover() {
     pop.setAttribute('aria-hidden', 'true');
 }
 
+function normalizeMarkSlice(item) {
+    var n;
+    var s = 0;
+    var e = -1;
+    if (Array.isArray(item)) {
+        n = Number(item[0]);
+        s = Number(item[1]);
+        e = Number(item[2]);
+    } else if (item && typeof item === 'object') {
+        n = Number(item.i != null ? item.i : item.itemIndex);
+        s = Number(item.s != null ? item.s : item.start);
+        e = Number(item.e != null ? item.e : item.end);
+    } else {
+        n = Number(item);
+    }
+    if (!(n >= 0) || n !== Math.floor(n)) return null;
+    if (!(s >= 0) || s !== Math.floor(s)) s = 0;
+    if (!(e >= s) || e !== Math.floor(e)) e = -1;
+    return [n, s, e];
+}
+
+function sliceKey(list) {
+    return (list || []).map(function(item) {
+        var slice = normalizeMarkSlice(item);
+        if (!slice) return '';
+        return slice[0] + ':' + slice[1] + ':' + slice[2];
+    }).sort().join('|');
+}
+
 function sameIndexes(a, b) {
-    if (!a || !b || a.length !== b.length) return false;
-    var as = a.map(Number).sort(function(x, y) { return x - y; });
-    var bs = b.map(Number).sort(function(x, y) { return x - y; });
-    for (var i = 0; i < as.length; i++) if (as[i] !== bs[i]) return false;
-    return true;
+    return sliceKey(a) === sliceKey(b) && sliceKey(a) !== '';
+}
+
+function slicesHit(a, b) {
+    var as = normalizeMarkSlice(a);
+    var bs = normalizeMarkSlice(b);
+    if (!as || !bs || as[0] !== bs[0]) return false;
+    var a2 = as[2] >= 0 ? as[2] : 1000000;
+    var b2 = bs[2] >= 0 ? bs[2] : 1000000;
+    return a2 > bs[1] && b2 > as[1];
+}
+
+function charOffsetInSpan(range, span, edge) {
+    var container = edge === 'start' ? range.startContainer : range.endContainer;
+    var offset = edge === 'start' ? range.startOffset : range.endOffset;
+    if (container !== span && !(span.contains && span.contains(container))) return null;
+    if (container === span) {
+        var len = (span.textContent || '').length;
+        return offset <= 0 ? 0 : len;
+    }
+    if (container.nodeType !== 3) return null;
+    var count = 0;
+    var node = span.firstChild;
+    while (node && node !== container) {
+        count += node.textContent ? node.textContent.length : 0;
+        node = node.nextSibling;
+    }
+    return count + offset;
+}
+
+function sliceOfSpan(range, span) {
+    var len = (span.textContent || '').length;
+    if (!len) return null;
+    var startIn = charOffsetInSpan(range, span, 'start');
+    var endIn = charOffsetInSpan(range, span, 'end');
+    var start = startIn == null ? 0 : startIn;
+    var end = endIn == null ? len : endIn;
+    if (start < 0) start = 0;
+    if (end > len) end = len;
+    if (end < start) {
+        var swap = start;
+        start = end;
+        end = swap;
+    }
+    if (end <= start) return null;
+    return [Number(span.dataset.itemIndex), start, end];
 }
 
 function selectedMarkPieces() {
@@ -244,8 +314,8 @@ function selectedMarkPieces() {
         var hit = false;
         try { hit = range.intersectsNode(spans[i]); } catch (err) { hit = false; }
         if (!hit) continue;
-        var n = Number(spans[i].dataset.itemIndex);
-        if (n >= 0 && indexes.indexOf(n) === -1) indexes.push(n);
+        var slice = sliceOfSpan(range, spans[i]);
+        if (slice) indexes.push(slice);
     }
     var quote = String(sel.toString() || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
     if (!quote || !indexes.length) return null;
@@ -266,14 +336,36 @@ function paintPageMarks(pageNumber) {
     pageMarks.sort(function(a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); });
     pageMarks.forEach(function(mark) {
         mark.itemIndexes.forEach(function(idx) {
-            var span = layer.querySelector('span[data-item-index="' + idx + '"]');
+            var slice = normalizeMarkSlice(idx);
+            if (!slice) return;
+            var span = layer.querySelector('span[data-item-index="' + slice[0] + '"]');
             if (!span) return;
+            var text = span.textContent || '';
+            var len = text.length;
+            var start = slice[1] || 0;
+            var end = slice[2] >= 0 ? slice[2] : len;
+            if (end > len) end = len;
+            if (start < 0) start = 0;
+            if (end < start) end = start;
+            var full = parseFloat(span.dataset.pdfWidth);
+            if (!(full > 0)) full = parseFloat(span.style.width) || 0;
+            var from = 0;
+            var part = full;
+            if (len > 0 && (start > 0 || end < len) && typeof speechSliceWeight === 'function') {
+                var total = speechSliceWeight(text, 0, len);
+                if (total > 0) {
+                    from = speechSliceWeight(text, 0, start) / total * full;
+                    part = speechSliceWeight(text, start, end) / total * full;
+                }
+            }
+            if (!(part > 0.5)) return;
             var el = document.createElement('div');
             el.className = 'user-mark user-mark--' + mark.color;
             el.dataset.markId = mark.id;
-            el.style.left = span.style.left;
+            var origin = parseFloat(span.style.left) || 0;
+            el.style.left = (origin + from) + 'px';
             el.style.top = span.style.top;
-            el.style.width = span.style.width;
+            el.style.width = part + 'px';
             el.style.height = span.style.height || span.style.fontSize;
             if (span.style.transform) el.style.transform = span.style.transform;
             var anchor = layer.querySelector('span[data-item-index]');
@@ -319,7 +411,9 @@ function showMarkPopoverFromSelection() {
         for (var i = 0; i < list.length; i++) {
             if (list[i].page !== pageNum) continue;
             for (var j = 0; j < piece.itemIndexes.length; j++) {
-                if (list[i].itemIndexes.indexOf(piece.itemIndexes[j]) !== -1) overlaps = true;
+                for (var k = 0; k < list[i].itemIndexes.length; k++) {
+                    if (slicesHit(piece.itemIndexes[j], list[i].itemIndexes[k])) overlaps = true;
+                }
             }
         }
     }
@@ -397,7 +491,9 @@ function removeMarksInSelection() {
         if (hit) {
             hit = false;
             for (var j = 0; j < piece.itemIndexes.length; j++) {
-                if (mark.itemIndexes.indexOf(piece.itemIndexes[j]) !== -1) hit = true;
+                for (var k = 0; k < mark.itemIndexes.length; k++) {
+                    if (slicesHit(piece.itemIndexes[j], mark.itemIndexes[k])) hit = true;
+                }
             }
         }
         if (!hit) keep.push(mark);

@@ -125,6 +125,15 @@ function highlightIndexes(value) {
   if (!Array.isArray(list) || !list.length || list.length > 400) throw fail("Trecho inválido", 400);
   const clean = [];
   for (const item of list) {
+    if (Array.isArray(item)) {
+      const n = Number(item[0]);
+      const s = Number(item[1]);
+      const e = Number(item[2]);
+      if (!Number.isInteger(n) || n < 0 || n > 100000) throw fail("Trecho inválido", 400);
+      if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e > 20000 || e < s) throw fail("Trecho inválido", 400);
+      clean.push([n, s, e]);
+      continue;
+    }
     const n = Number(item);
     if (!Number.isInteger(n) || n < 0 || n > 100000) throw fail("Trecho inválido", 400);
     clean.push(n);

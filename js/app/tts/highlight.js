@@ -605,6 +605,10 @@ function buildPdfTextLayer(viewport, textContent, textLayerDiv) {
         var wFromPdf = (item.width != null ? item.width : 0) * horizScale;
         var wGuess = str.length * fontHeight * 0.52;
         var spanW = Math.max(wFromPdf, wGuess, fontHeight * 0.35);
+        /* Largura das letras no canvas: item.width já está no espaço do PDF.
+           Não multiplicar de novo pela matriz da fonte, senão a caneta passa do texto. */
+        var viewScale = Math.hypot(viewport.transform[0], viewport.transform[1]) || viewport.scale || 1;
+        var markWidth = (item.width != null ? item.width : 0) * viewScale;
 
         var span = document.createElement('span');
         span.textContent = str;
@@ -617,6 +621,8 @@ function buildPdfTextLayer(viewport, textContent, textLayerDiv) {
         span.style.width = spanW + 'px';
         span.style.minWidth = spanW + 'px';
         span.style.height = fontHeight + 'px';
+        /* Largura real das letras. A caixa da voz continua a mais larga. */
+        if (markWidth > 0) span.dataset.pdfWidth = String(markWidth);
         if (Math.abs(angle) > 0.003) span.style.transform = 'rotate(' + angle + 'rad)';
         textLayerDiv.appendChild(span);
         spans[idx] = span;
