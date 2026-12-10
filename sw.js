@@ -1,14 +1,14 @@
 /* ReadEdy · service worker
    Com internet, a rede responde como hoje.
    Sem internet, devolve a cópia já visitada da página, do CSS e do JS. */
-var SHELL_CACHE = 'readedy-shell-v5';
+var SHELL_CACHE = 'readedy-shell-v6';
 
 var SHELL_URLS = [
     './',
     './index.html',
     './manifest.webmanifest',
     './config.js?v=20261031b',
-    './css/app.css?v=20261206z',
+    './css/app.css?v=20261210a',
     './libs/pdf.min.js',
     './libs/pdf.worker.min.js',
     './docs/mockups/favicon-logo.png',
@@ -24,7 +24,7 @@ var SHELL_URLS = [
     './js/app/ui/base.js?v=20261031d',
     './js/app/ui/layout.js?v=20261206z',
     './js/app/ui/settings.js?v=20261206z',
-    './js/app/ui/idle-chrome.js?v=20261206z',
+    './js/app/ui/idle-chrome.js?v=20261210a',
     './js/app/tts/engine.js?v=20261031d',
     './js/app/tts/webspeech.js?v=20261128a',
     './js/app/tts/rate.js?v=20261128e',
@@ -37,7 +37,7 @@ var SHELL_URLS = [
     './js/app/account/auth-ui.js?v=20261031d',
     './js/app/cloud/client.js?v=20261128d',
     './js/app/cloud/library.js?v=20261031d',
-    './js/app/cloud/documents.js?v=20261102a',
+    './js/app/cloud/documents.js?v=20261210a',
     './js/app/home/covers.js?v=20261031d',
     './js/app/home/mini-player.js?v=20261031d',
     './js/app/home/stats.js?v=20261031d',
@@ -46,8 +46,9 @@ var SHELL_URLS = [
     './js/app/home/navigation.js?v=20261206z',
     './js/app/home/lists.js?v=20261031d',
     './js/app/home/wire.js?v=20261031d',
-    './js/app/reader/pdf-loader.js?v=20261031d',
-    './js/app/reader/render.js?v=20261206z',
+    './js/app/reader/pdf-loader.js?v=20261210a',
+    './js/app/reader/render.js?v=20261210a',
+    './js/app/reader/marks.js?v=20261210a',
     './js/app/offline/store.js?v=20261206a',
     './js/app/offline/library.js?v=20261206a',
     './js/app/offline/voice.js?v=20261206c',

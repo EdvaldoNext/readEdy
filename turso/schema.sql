@@ -90,6 +90,19 @@ CREATE TABLE documents (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE highlights (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+  page INTEGER NOT NULL,
+  color TEXT NOT NULL CHECK (color IN ('yellow', 'green', 'blue', 'pink')),
+  quote TEXT NOT NULL,
+  item_indexes TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX highlights_doc_page_idx ON highlights (document_id, page);
+
 CREATE TABLE user_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
   theme TEXT DEFAULT 'light',

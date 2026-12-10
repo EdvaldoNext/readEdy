@@ -250,6 +250,8 @@ function renderPage(num, skipStopTts) {
         }).then(function(textContent) {
             if (myRender !== renderGen) return Promise.resolve();
             pdfTextLayerSpans = buildPdfTextLayer(viewport, textContent, textLayer);
+            if (typeof hideMarkPopover === 'function') hideMarkPopover();
+            if (typeof paintPageMarks === 'function') paintPageMarks(num);
             var ttsBuilt = buildTtsTextAndRanges(textContent.items || []);
             var readable = isSpeechReadable(ttsBuilt.text);
             if (readable) {

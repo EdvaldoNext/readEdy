@@ -219,6 +219,7 @@ function uploadPdfToCloudInternal(silent) {
                 }).then(function(r) {
                     if (r.error) throw r.error;
                     cloudDocumentId = r.data.id;
+                    if (typeof prepareMarksForDocument === 'function') prepareMarksForDocument(cloudDocumentId);
                     persistLastCloudDocId(r.data.id);
                     if (window.ReadEdyBilling) ReadEdyBilling.refresh(readeraSb);
                     return refreshCloudLibrary();
@@ -260,6 +261,7 @@ function clearCloudLinkForDocument(id) {
     if (safeStorage.getItem(LS_LAST_CLOUD_DOC) === id) persistLastCloudDocId(null);
     removeFavoriteId(id);
     removeNotesForDoc(id);
+    if (typeof forgetMarksForDocument === 'function') forgetMarksForDocument(id);
     removeFromTrash(id);
 }
 
@@ -316,6 +318,9 @@ function deleteAllCloudDocuments() {
             var rows = r.data || [];
             if (!rows.length) return { ids: [], paths: [] };
             var ids = rows.map(function(row) { return row.id; }).filter(Boolean);
+            if (typeof forgetMarksForDocument === 'function') {
+                for (var m = 0; m < ids.length; m++) forgetMarksForDocument(ids[m]);
+            }
             var paths = rows.map(function(row) { return row.storage_path; }).filter(Boolean);
             return readeraSb.storage.from('pdfs').remove(paths).then(function(sr) {
                 if (sr.error) throw sr.error;

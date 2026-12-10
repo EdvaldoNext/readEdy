@@ -19,6 +19,13 @@ const USER_TABLES = {
     filters: ["user_id"],
     order: ["updated_at"],
   },
+  highlights: {
+    select: true,
+    update: ["color"],
+    remove: true,
+    filters: ["id", "document_id", "page"],
+    order: ["created_at"],
+  },
   subscriptions: {
     select: true,
     filters: ["user_id", "status", "id"],
@@ -106,6 +113,42 @@ function where(filters, allowed, args) {
     }
   }
   return parts;
+}
+
+const HIGHLIGHT_COLORS = ["yellow", "green", "blue", "pink"];
+
+function highlightIndexes(value) {
+  let list = value;
+  if (typeof value === "string") {
+    try { list = JSON.parse(value); } catch { throw fail("Trecho inválido", 400); }
+  }
+  if (!Array.isArray(list) || !list.length || list.length > 400) throw fail("Trecho inválido", 400);
+  const clean = [];
+  for (const item of list) {
+    const n = Number(item);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) throw fail("Trecho inválido", 400);
+    clean.push(n);
+  }
+  return JSON.stringify(clean);
+}
+
+async function deleteHighlightsForDocuments(env, user, filters) {
+  const args = [user.id];
+  const parts = [];
+  for (const filter of filters || []) {
+    if (!filter || filter.column !== "id") continue;
+    if (filter.op === "eq") {
+      parts.push("document_id = ?");
+      args.push(filter.value ?? null);
+    } else if (filter.op === "in") {
+      const values = Array.isArray(filter.value) ? filter.value : [];
+      if (!values.length) return;
+      parts.push(`document_id IN (${values.map(() => "?").join(", ")})`);
+      args.push(...values);
+    }
+  }
+  const whereSql = parts.length ? ` AND ${parts.join(" AND ")}` : "";
+  await execute(env, `DELETE FROM highlights WHERE user_id = ?${whereSql}`, args);
 }
 
 function limitOf(value) {
@@ -249,6 +292,36 @@ async function handleUserTable(env, user, body) {
     );
     return { data: null, error: null };
   }
+  if (body.table === "highlights" && action === "insert") {
+    const payload = body.payload || {};
+    const color = HIGHLIGHT_COLORS.includes(payload.color) ? payload.color : "";
+    if (!color) throw fail("Cor inválida", 400);
+    const page = Number(payload.page);
+    if (!Number.isInteger(page) || page < 1) throw fail("Página inválida", 400);
+    const quote = String(payload.quote || "").trim().slice(0, 2000);
+    if (!quote) throw fail("Trecho vazio", 400);
+    const documentId = String(payload.document_id || "");
+    const owned = await one(
+      env,
+      "SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+      [documentId, user.id],
+    );
+    if (!owned) throw fail("Livro não encontrado", 404);
+    const id = /^[0-9a-f-]{16,40}$/i.test(String(payload.id || ""))
+      ? String(payload.id)
+      : crypto.randomUUID();
+    await execute(
+      env,
+      `INSERT INTO highlights (id, user_id, document_id, page, color, quote, item_indexes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, user.id, documentId, page, color, quote, highlightIndexes(payload.item_indexes)],
+    );
+    return finish([{ id }], body.mode || "one");
+  }
+  if (body.table === "highlights" && action === "update") {
+    const color = body.payload && body.payload.color;
+    if (!HIGHLIGHT_COLORS.includes(color)) throw fail("Cor inválida", 400);
+  }
   if (action === "select" && spec.select) {
     const args = [user.id];
     const filters = (body.filters || []).filter((filter) => filter.column !== "user_id");
@@ -307,6 +380,7 @@ async function handleUserTable(env, user, body) {
     return { data: null, error: null };
   }
   if (action === "delete" && spec.remove) {
+    if (body.table === "documents") await deleteHighlightsForDocuments(env, user, body.filters);
     const args = [user.id];
     const filters = (body.filters || []).filter((filter) => filter.column !== "user_id");
     const parts = where(filters, spec.filters, args);

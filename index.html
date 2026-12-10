@@ -20,7 +20,7 @@
     <script src="config.js?v=20261031b"></script>
     <!-- ?v= força o navegador/CDN a buscar a versão nova a cada deploy.
          Ao alterar css/app.css, incremente este valor (os módulos JS têm o próprio ?v= mais abaixo). -->
-    <link rel="stylesheet" href="./css/app.css?v=20261206z">
+    <link rel="stylesheet" href="./css/app.css?v=20261210a">
 </head>
 <body>
 
@@ -601,6 +601,9 @@
         <button type="button" id="btn-note-float" class="reader-chrome-fab" title="Anotar página" aria-label="Anotar página">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
         </button>
+        <button type="button" id="btn-mark-text" class="reader-chrome-fab" title="Marcar ou copiar texto" aria-label="Marcar ou copiar texto" aria-pressed="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18 10l-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg>
+        </button>
     </div>
 </div>
 <div id="note-modal" class="note-modal hidden" role="dialog" aria-modal="true" aria-labelledby="note-modal-title" aria-hidden="true">
@@ -621,6 +624,14 @@
     <button type="button" class="scroll-nav-btn" id="btn-reader-scroll-down" title="Rolar página para baixo" aria-label="Rolar página para baixo">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
+</div>
+<div id="mark-popover" class="mark-popover hidden" role="dialog" aria-label="Copiar ou marcar trecho" aria-hidden="true">
+    <button type="button" id="mark-copy" class="mark-popover-copy">Copiar</button>
+    <button type="button" class="mark-color mark-color--yellow" data-color="yellow" title="Amarelo" aria-label="Marcar de amarelo"></button>
+    <button type="button" class="mark-color mark-color--green" data-color="green" title="Verde" aria-label="Marcar de verde"></button>
+    <button type="button" class="mark-color mark-color--blue" data-color="blue" title="Azul" aria-label="Marcar de azul"></button>
+    <button type="button" class="mark-color mark-color--pink" data-color="pink" title="Rosa" aria-label="Marcar de rosa"></button>
+    <button type="button" id="mark-remove" class="mark-popover-remove hidden">Tirar</button>
 </div>
 <div id="reader-float-bar" aria-label="Controles de leitura sobre o PDF"></div>
 
@@ -713,7 +724,7 @@
 <script src="./js/app/ui/base.js?v=20261031d"></script>
 <script src="./js/app/ui/layout.js?v=20261206z"></script>
 <script src="./js/app/ui/settings.js?v=20261206z"></script>
-<script src="./js/app/ui/idle-chrome.js?v=20261206z"></script>
+<script src="./js/app/ui/idle-chrome.js?v=20261210a"></script>
 <script src="./js/app/tts/engine.js?v=20261031d"></script>
 <script src="./js/app/tts/webspeech.js?v=20261128a"></script>
 <script src="./js/app/tts/rate.js?v=20261128e"></script>
@@ -726,7 +737,7 @@
 <script src="./js/app/account/auth-ui.js?v=20261031d"></script>
 <script src="./js/app/cloud/client.js?v=20261128d"></script>
 <script src="./js/app/cloud/library.js?v=20261031d"></script>
-<script src="./js/app/cloud/documents.js?v=20261102a"></script>
+<script src="./js/app/cloud/documents.js?v=20261210a"></script>
 <script src="./js/app/home/covers.js?v=20261031d"></script>
 <script src="./js/app/home/mini-player.js?v=20261031d"></script>
 <script src="./js/app/home/stats.js?v=20261031d"></script>
@@ -735,8 +746,9 @@
 <script src="./js/app/home/navigation.js?v=20261206z"></script>
 <script src="./js/app/home/lists.js?v=20261031d"></script>
 <script src="./js/app/home/wire.js?v=20261031d"></script>
-<script src="./js/app/reader/pdf-loader.js?v=20261031d"></script>
-<script src="./js/app/reader/render.js?v=20261206z"></script>
+<script src="./js/app/reader/pdf-loader.js?v=20261210a"></script>
+<script src="./js/app/reader/render.js?v=20261210a"></script>
+<script src="./js/app/reader/marks.js?v=20261210a"></script>
 <script src="./js/app/offline/store.js?v=20261206a"></script>
 <script src="./js/app/offline/library.js?v=20261206a"></script>
 <script src="./js/app/offline/voice.js?v=20261206c"></script>

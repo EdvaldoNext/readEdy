@@ -116,6 +116,75 @@
         }
         .text-layer { position: absolute; left: 0; top: 0; overflow: hidden; line-height: 1; pointer-events: none; }
         .text-layer span { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; box-sizing: content-box; }
+        body.mark-mode .text-layer { pointer-events: auto; }
+        body.mark-mode .text-layer span {
+            cursor: text;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+        body.mark-mode .text-layer span::selection {
+            background: rgba(66, 133, 244, 0.35);
+            color: transparent;
+        }
+        body.mark-mode .text-layer .tts-word-mark,
+        body.mark-mode .text-layer .tts-line-mark {
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .text-layer .user-mark {
+            position: absolute;
+            border-radius: 2px;
+            pointer-events: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .text-layer .user-mark--yellow { background: rgba(255, 214, 0, 0.45); }
+        .text-layer .user-mark--green { background: rgba(102, 214, 102, 0.45); }
+        .text-layer .user-mark--blue { background: rgba(120, 186, 255, 0.5); }
+        .text-layer .user-mark--pink { background: rgba(255, 154, 190, 0.5); }
+        #btn-mark-text.is-on { background: #f8991d; color: #1a1a1a; }
+        .mark-popover {
+            position: fixed;
+            z-index: 4200;
+            display: -webkit-box;
+            display: -webkit-flex;
+            display: -ms-flexbox;
+            display: flex;
+            -webkit-box-align: center;
+            -webkit-align-items: center;
+            -ms-flex-align: center;
+            align-items: center;
+            gap: 6px;
+            padding: 6px;
+            border-radius: 999px;
+            background: rgba(28, 28, 28, 0.94);
+            border: 1px solid var(--home-border);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+        .mark-popover.hidden { display: none; }
+        .mark-popover-copy,
+        .mark-popover-remove {
+            border: none;
+            background: transparent;
+            color: #fff;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 700;
+            padding: 6px 8px;
+            cursor: pointer;
+        }
+        .mark-color {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.85);
+            padding: 0;
+            cursor: pointer;
+        }
+        .mark-color--yellow { background: #ffe14a; }
+        .mark-color--green { background: #7ddea0; }
+        .mark-color--blue { background: #8ec5ff; }
+        .mark-color--pink { background: #ffb0cc; }
         .text-layer span.tts-active { background: none; box-shadow: none; }
         .text-layer .tts-line-mark {
             position: absolute;

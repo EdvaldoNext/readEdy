@@ -24,6 +24,7 @@ function teardownCurrentPdf() {
     }
     pdfDoc = null;
     pdfTextLayerSpans = null;
+    if (typeof exitMarkMode === 'function') exitMarkMode();
     ttsPageCache = { pageNum: null, text: '', ranges: [] };
     ocrPageCache = {};
 }
@@ -55,6 +56,7 @@ function loadPdfFromArrayBuffer(arrayBuffer, opts, loadGen) {
         pdfDoc = doc;
         pdfLoadingTask = null;
         cloudDocumentId = opts && opts.documentId ? opts.documentId : null;
+        if (typeof prepareMarksForDocument === 'function') prepareMarksForDocument(cloudDocumentId);
         var want = opts && opts.initialPage ? opts.initialPage : 1;
         pageNum = Math.min(Math.max(1, want), pdfDoc.numPages);
         currentPageNum = pageNum;

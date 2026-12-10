@@ -23,6 +23,9 @@ function canChromeGoIdle() {
     if (settings && settings.classList.contains('open')) return false;
     var note = document.getElementById('note-modal');
     if (note && !note.classList.contains('hidden')) return false;
+    if (b.classList.contains('mark-mode')) return false;
+    var markPop = document.getElementById('mark-popover');
+    if (markPop && !markPop.classList.contains('hidden')) return false;
     var ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
     return true;
