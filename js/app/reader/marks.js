@@ -12,6 +12,7 @@ var LS_MARKS = 'readedy-marks-cache-v1';
 var LS_MARKS_QUEUE = 'readedy-marks-queue-v1';
 var marksMemory = Object.create(null);
 var markFlushing = false;
+var markAwaitingSyncId = null;
 var markModeHintShown = false;
 var markNoTextHintShown = false;
 var markPendingPiece = null;
@@ -103,6 +104,30 @@ function cloudReady() {
     return !!(readeraSb && window.ReadEdyAuth && ReadEdyAuth.isLoggedIn() && navigator.onLine !== false);
 }
 
+function markJobId(job) {
+    if (!job) return '';
+    return String(job.id || (job.mark && job.mark.id) || '');
+}
+
+function markErrorIsDuplicate(msg) {
+    return msg.indexOf('já existe') !== -1;
+}
+
+function markErrorIsPermanent(msg) {
+    return msg.indexOf('inválid') !== -1
+        || msg.indexOf('não encontrado') !== -1
+        || msg.indexOf('não permitid') !== -1
+        || msg.indexOf('Trecho vazio') !== -1;
+}
+
+function reportMarkSync(job, ok, message) {
+    var id = markJobId(job);
+    if (!markAwaitingSyncId || markAwaitingSyncId !== id) return;
+    markAwaitingSyncId = null;
+    if (ok) showTtsToast('Trecho marcado');
+    else showTtsToast(message || 'A marca não subiu para a conta.');
+}
+
 function flushMarkQueue() {
     if (markFlushing || !cloudReady()) return;
     var queue = loadMarkQueue();
@@ -132,17 +157,39 @@ function flushMarkQueue() {
     req.then(function(r) {
         markFlushing = false;
         if (r && r.error) {
-            var msg = String(r.error.message || '');
-            if (msg.indexOf('já existe') !== -1) {
+            var msg = String(r.error.message || 'A marca não subiu para a conta.');
+            if (markErrorIsDuplicate(msg)) {
+                reportMarkSync(job, true);
                 shiftMarkQueue();
                 flushMarkQueue();
+                return;
+            }
+            if (markErrorIsPermanent(msg) && job.op !== 'delete') {
+                reportMarkSync(job, false, msg);
+                shiftMarkQueue();
+                flushMarkQueue();
+                return;
+            }
+            if (job.op === 'delete' && msg.indexOf('não encontrado') !== -1) {
+                shiftMarkQueue();
+                flushMarkQueue();
+                return;
+            }
+            if (markAwaitingSyncId) {
+                markAwaitingSyncId = null;
+                showTtsToast('A marca não subiu para a conta. Tenta de novo quando a rede voltar.');
             }
             return;
         }
+        reportMarkSync(job, true);
         shiftMarkQueue();
         flushMarkQueue();
     }).catch(function() {
         markFlushing = false;
+        if (markAwaitingSyncId) {
+            markAwaitingSyncId = null;
+            showTtsToast('A marca não subiu para a conta. Tenta de novo quando a rede voltar.');
+        }
     });
 }
 
@@ -181,6 +228,14 @@ function refreshMarksFromCloud(docId) {
             setMarksForDoc(docId, mergeServerMarks(docId, r.data || []));
             if (typeof paintPageMarks === 'function') paintPageMarks(pageNum);
         }).catch(function() {});
+}
+
+function refreshVisibleMarks() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (!cloudDocumentId) return;
+    var pop = document.getElementById('mark-popover');
+    if (pop && !pop.classList.contains('hidden')) return;
+    refreshMarksFromCloud(cloudDocumentId);
 }
 
 function prepareMarksForDocument(docId) {
@@ -484,7 +539,7 @@ function saveMarkColor(color) {
         return;
     }
     if (!cloudDocumentId) {
-        showTtsToast('Abra um livro da nuvem para a marca ficar na conta. A cópia continua disponível.');
+        showTtsToast('Abra um livro da nuvem para a marca ficar na conta.');
         return;
     }
     var list = marksForDoc(cloudDocumentId).slice();
@@ -492,9 +547,13 @@ function saveMarkColor(color) {
     for (var i = 0; i < list.length; i++) {
         if (list[i].page === pageNum && sameIndexes(list[i].itemIndexes, piece.itemIndexes)) existing = list[i];
     }
+    var syncId = '';
+    var ready = cloudReady();
     if (existing) {
         existing.color = color;
         setMarksForDoc(cloudDocumentId, list);
+        syncId = existing.id;
+        if (ready) markAwaitingSyncId = syncId;
         enqueueMark({ op: 'update', id: existing.id, documentId: cloudDocumentId, color: color });
     } else {
         var mark = {
@@ -508,12 +567,14 @@ function saveMarkColor(color) {
         };
         list.push(mark);
         setMarksForDoc(cloudDocumentId, list);
+        syncId = mark.id;
+        if (ready) markAwaitingSyncId = syncId;
         enqueueMark({ op: 'insert', id: mark.id, documentId: cloudDocumentId, mark: mark });
     }
     paintPageMarks(pageNum);
     hideMarkPopover();
     exitSelectionOnly();
-    showTtsToast(cloudReady() ? 'Trecho marcado' : 'Marca guardada neste aparelho. Sobe para a conta quando a rede voltar.');
+    if (!ready) showTtsToast('Marca guardada neste aparelho. Sobe para a conta quando a rede voltar.');
 }
 
 function exitSelectionOnly() {
@@ -619,7 +680,11 @@ function wireMarkUi() {
             }
         }, 40);
     });
-    window.addEventListener('online', flushMarkQueue);
+    window.addEventListener('online', function() {
+        flushMarkQueue();
+        refreshVisibleMarks();
+    });
+    document.addEventListener('visibilitychange', refreshVisibleMarks);
 }
 
 wireMarkUi();
