@@ -1,14 +1,14 @@
 /* ReadEdy · service worker
    Com internet, a rede responde como hoje.
    Sem internet, devolve a cópia já visitada da página, do CSS e do JS. */
-var SHELL_CACHE = 'readedy-shell-v10';
+var SHELL_CACHE = 'readedy-shell-v12';
 
 var SHELL_URLS = [
     './',
     './index.html',
     './manifest.webmanifest',
     './config.js?v=20261031b',
-    './css/app.css?v=20261210a',
+    './css/app.css?v=20261213b',
     './libs/pdf.min.js',
     './libs/pdf.worker.min.js',
     './docs/mockups/favicon-logo.png',
@@ -27,10 +27,10 @@ var SHELL_URLS = [
     './js/app/ui/idle-chrome.js?v=20261210a',
     './js/app/tts/engine.js?v=20261031d',
     './js/app/tts/webspeech.js?v=20261128a',
-    './js/app/tts/rate.js?v=20261128e',
-    './js/app/tts/audio-stream.js?v=20261128e',
-    './js/app/tts/playback.js?v=20261128e',
-    './js/app/tts/highlight.js?v=20261210c',
+    './js/app/tts/rate.js?v=20261213a',
+    './js/app/tts/audio-stream.js?v=20261213a',
+    './js/app/tts/playback.js?v=20261213a',
+    './js/app/tts/highlight.js?v=20261213b',
     './js/app/tts/controls.js?v=20261128e',
     './js/app/features/ocr.js?v=20261102b',
     './js/app/account/access.js?v=20261031d',
@@ -52,7 +52,7 @@ var SHELL_URLS = [
     './js/app/offline/store.js?v=20261206a',
     './js/app/offline/library.js?v=20261206a',
     './js/app/offline/voice.js?v=20261206c',
-    './js/app/offline/android-voice.js?v=20261206d',
+    './js/app/offline/android-voice.js?v=20261213a',
     './js/app/offline/playback.js?v=20261206d',
     './js/app/offline/shell.js?v=20261206a',
     './js/app/boot.js?v=20261128d'

@@ -444,9 +444,8 @@ function _bindProxyTtsPlayback(url, capturedText, capturedRanges, capturedPage, 
                 if (proxyAudioStalledAtEnd()) finalizeProxyPageEnd(capturedPage, capturedText);
             }, isAppInBackground() ? 120 : 450);
         }
-        var charIdx = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
-        ttsAbsCharEnd = charIdx;
-        updateHighlight(charIdx, 8);
+        ttsAbsCharEnd = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
+        updateHighlight(_ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText, true), 8);
     };
     startTtsHighlightLoop(capturedText, capturedPage);
 
@@ -591,11 +590,11 @@ function startTtsHighlightLoop(capturedText, capturedPage) {
         ttsHighlightLoopRaf = requestAnimationFrame(tick);
         if (document.body.classList.contains('tts-paused')) return;
         if (!(ttsAudioEl.duration > 0)) return;
-        var charIdx = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
-        if (charIdx === ttsHighlightLoopChar) return;
-        ttsHighlightLoopChar = charIdx;
-        ttsAbsCharEnd = charIdx;
-        updateHighlight(charIdx, 8);
+        ttsAbsCharEnd = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText);
+        var heard = _ttsCharFromAudioTime(ttsAudioEl.currentTime, capturedText, true);
+        if (heard === ttsHighlightLoopChar) return;
+        ttsHighlightLoopChar = heard;
+        updateHighlight(heard, 8);
     }
     ttsHighlightLoopRaf = requestAnimationFrame(tick);
 }

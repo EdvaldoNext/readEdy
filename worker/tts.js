@@ -59,6 +59,56 @@ function concatChunks(chunks) {
   return out;
 }
 
+const MP3_KBPS_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+const MP3_KBPS_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+const MP3_HZ = [[11025, 12000, 8000], null, [22050, 24000, 16000], [44100, 48000, 32000]];
+
+/* Duração de um MP3 pela soma dos quadros (Layer III). Outro formato devolve 0. */
+function mp3DurationSec(bytes) {
+  const n = bytes.length;
+  let i = 0;
+  if (n > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    i = 10 + (((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f));
+  }
+  let sec = 0;
+  while (i + 4 <= n) {
+    const version = (bytes[i + 1] >> 3) & 3;
+    const kbpsIndex = bytes[i + 2] >> 4;
+    const hzIndex = (bytes[i + 2] >> 2) & 3;
+    const isFrame = bytes[i] === 0xff && (bytes[i + 1] & 0xe6) === 0xe2 && version !== 1
+      && kbpsIndex > 0 && kbpsIndex < 15 && hzIndex < 3;
+    if (!isFrame) {
+      i += 1;
+      continue;
+    }
+    const hz = MP3_HZ[version][hzIndex];
+    const kbps = (version === 3 ? MP3_KBPS_V1 : MP3_KBPS_V2)[kbpsIndex];
+    const samples = version === 3 ? 1152 : 576;
+    sec += samples / hz;
+    i += Math.floor((samples / 8) * kbps * 1000 / hz) + ((bytes[i + 2] >> 1) & 1);
+  }
+  return sec;
+}
+
+/* Em que letra e em que segundo cada trecho começa. Com isso a tarja do app
+   se realinha a cada trecho, em vez de repartir a página inteira no chute. */
+function chunkAnchors(source, chunks, audioChunks) {
+  const none = { anchors: [], dur: 0 };
+  if (chunks.length < 2) return none;
+  const anchors = [];
+  let pos = 0;
+  let sec = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const start = source.indexOf(chunks[i], pos);
+    const dur = mp3DurationSec(audioChunks[i]);
+    if (start < 0 || !(dur > 0)) return none;
+    anchors.push({ t: Math.round(sec * 1000) / 1000, start });
+    pos = start + chunks[i].length;
+    sec += dur;
+  }
+  return { anchors, dur: Math.round(sec * 1000) / 1000 };
+}
+
 function mapOpenAIVoice(voice) {
   const value = voice.toLowerCase();
   if (value.includes("male") || value.includes("antonio") || value.includes("donaldo")) return "onyx";
@@ -173,7 +223,7 @@ async function synthesizeGoogleTranslate(text, voice) {
     }
     if (!got) throw new Error(`Google Translate falhou (${chunk.length} chars)`);
   }
-  return concatChunks(audioChunks);
+  return { audio: concatChunks(audioChunks), words: [], ...chunkAnchors(text, chunks, audioChunks) };
 }
 
 function mapStreamElementsVoice(voice) {
@@ -193,7 +243,7 @@ async function synthesizeStreamElements(text, voice) {
     if (buf.byteLength < 80) throw new Error("StreamElements: áudio vazio");
     audioChunks.push(new Uint8Array(buf));
   }
-  return concatChunks(audioChunks);
+  return { audio: concatChunks(audioChunks), words: [], ...chunkAnchors(text, chunks, audioChunks) };
 }
 
 async function generateSecMsGecHash() {
@@ -232,7 +282,8 @@ function cleanEdgeText(value) {
   }).join("");
 }
 
-async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
+async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate, timeoutMs) {
+  timeoutMs = timeoutMs > 0 ? timeoutMs : 22000;
   const msVoice = toMicrosoftVoice(voiceKey);
   const pct = Math.round((rate - 1) * 100);
   const rateStr = `${pct >= 0 ? "+" : ""}${pct}%`;
@@ -260,7 +311,7 @@ async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
       if (ok && chunks.length) resolve({ audio: concatChunks(chunks), words: alignWords(text, rawWords) });
       else reject(new Error(reason || "Edge WS sem áudio"));
     };
-    const timer = setTimeout(() => done(false, "Edge WS timeout"), 22000);
+    const timer = setTimeout(() => done(false, "Edge WS timeout"), timeoutMs);
     ws.addEventListener("open", () => {
       ws.send(speechConfig);
       ws.send(ssmlMsg);
@@ -289,12 +340,14 @@ async function synthesizeEdgeWebSocketOnce(text, voiceKey, rate) {
   });
 }
 
-async function synthesizeEdgeWebSocket(text, voice, rate) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+async function synthesizeEdgeWebSocket(text, voice, rate, opts) {
+  const timeoutMs = opts && opts.timeoutMs > 0 ? opts.timeoutMs : 22000;
+  const retries = opts && opts.retries === 0 ? 0 : 1;
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return await synthesizeEdgeWebSocketOnce(text, voice, rate);
+      return await synthesizeEdgeWebSocketOnce(text, voice, rate, timeoutMs);
     } catch (error) {
-      if (attempt === 0) {
+      if (attempt < retries) {
         clockSkewSeconds += 30;
         continue;
       }
@@ -304,19 +357,24 @@ async function synthesizeEdgeWebSocket(text, voice, rate) {
   throw new Error("Edge WS failed");
 }
 
-async function synthesizeWithFallback(env, text, voice, rate) {
+async function synthesizeWithFallback(env, text, voice, rate, pack) {
   const mode = (secret(env, "TTS_PROVIDER") || "auto").toLowerCase();
   const providers = [];
+  const edgeQuick = () => synthesizeEdgeWebSocket(text, voice, rate, { timeoutMs: 6000, retries: 0 });
+  const edgeSlow = () => synthesizeEdgeWebSocket(text, voice, rate);
   if (mode === "openai") providers.push(["openai", () => synthesizeOpenAI(env, text, voice, rate)]);
   else if (mode === "google") providers.push(["google-cloud", () => synthesizeGoogleCloud(env, text, voice, rate)]);
-  else if (mode === "edge") providers.push(["edge-ws", () => synthesizeEdgeWebSocket(text, voice, rate)]);
+  else if (mode === "edge") providers.push(["edge-ws", edgeSlow]);
   else if (mode === "translate") providers.push(["google-translate", () => synthesizeGoogleTranslate(text, voice)]);
   else {
+    /* Com tarja (pack), Edge primeiro: só ele informa o tempo de cada palavra.
+       Sem tarja, a cadeia estável continua igual, para a voz não mudar. */
+    if (pack) providers.push(["edge-ws", edgeQuick]);
     if (secret(env, "OPENAI_API_KEY")) providers.push(["openai", () => synthesizeOpenAI(env, text, voice, rate)]);
     if (secret(env, "GOOGLE_CLOUD_TTS_API_KEY")) providers.push(["google-cloud", () => synthesizeGoogleCloud(env, text, voice, rate)]);
     providers.push(["google-translate", () => synthesizeGoogleTranslate(text, voice)]);
     providers.push(["streamelements", () => synthesizeStreamElements(text, voice)]);
-    providers.push(["edge-ws", () => synthesizeEdgeWebSocket(text, voice, rate)]);
+    if (!pack) providers.push(["edge-ws", edgeSlow]);
   }
   const errors = [];
   for (const [name, run] of providers) {
@@ -324,7 +382,9 @@ async function synthesizeWithFallback(env, text, voice, rate) {
       const data = await run();
       const audio = data && data.audio ? data.audio : data;
       const words = data && data.words ? data.words : [];
-      if (audio && audio.length > 100) return { audio, words };
+      const anchors = data && data.anchors ? data.anchors : [];
+      const dur = data && data.dur ? data.dur : 0;
+      if (audio && audio.length > 100) return { audio, words, anchors, dur };
       errors.push(`${name}: empty`);
     } catch (error) {
       errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -359,8 +419,8 @@ export async function handleTts(request, env, url) {
     user.id,
     JSON.stringify({ voice, chars: sendText.length }),
   ]).catch((error) => console.warn("[tts-proxy] usage_logs", error));
-  const synth = await synthesizeWithFallback(env, sendText, voice, rate);
-  const body = pack ? packTtsBody(synth.audio, synth.words) : synth.audio;
+  const synth = await synthesizeWithFallback(env, sendText, voice, rate, pack);
+  const body = pack ? packTtsBody(synth.audio, synth.words, synth.anchors, synth.dur) : synth.audio;
   return new Response(body, {
     status: 200,
     headers: {
@@ -394,8 +454,13 @@ function alignWords(source, raw) {
   return out;
 }
 
-function packTtsBody(audio, words) {
-  const payload = new TextEncoder().encode(JSON.stringify({ words: words || [] }));
+function packTtsBody(audio, words, anchors, dur) {
+  const meta = { words: words || [] };
+  if (anchors && anchors.length && dur > 0) {
+    meta.anchors = anchors;
+    meta.dur = dur;
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(meta));
   const out = new Uint8Array(8 + payload.length + audio.length);
   out[0] = 0x52;
   out[1] = 0x44;

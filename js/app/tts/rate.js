@@ -169,25 +169,30 @@ function _setTtsWordMarks(marks, charOffset) {
     ttsWordMarks = out.length ? out : null;
 }
 
+/* A tarja usa um atraso curto do relógio do arquivo, para não acender à frente do som.
+   Pausa, continuar e pular frases usam o tempo sem este atraso. */
+var TTS_HIGHLIGHT_LAG_SEC = 0.05;
+
 /* Segundos do áudio atual → índice no texto. Com a lista da voz, ignora o chute por letra. */
-function _ttsCharFromAudioTime(time, text) {
+function _ttsCharFromAudioTime(time, text, forHighlight) {
+    var t = Number(time);
+    if (!(t > 0)) t = 0;
+    if (forHighlight) t = Math.max(0, t - TTS_HIGHLIGHT_LAG_SEC);
     var marks = ttsWordMarks;
     if (marks && marks.length) {
-        var t = Number(time);
-        if (!(t > 0)) t = 0;
         var lo = 0;
         var hi = marks.length - 1;
         var res = 0;
         while (lo <= hi) {
             var mid = (lo + hi) >> 1;
-            if (marks[mid].t <= t + 0.04) { res = mid; lo = mid + 1; }
+            if (marks[mid].t <= t) { res = mid; lo = mid + 1; }
             else hi = mid - 1;
         }
         return marks[res].start;
     }
     var dur = ttsAudioEl && ttsAudioEl.duration;
     if (!(dur > 0)) return 0;
-    var p = Number(time) / dur;
+    var p = t / dur;
     if (!(p > 0)) p = 0;
     if (p > 1) p = 1;
     return _ttsCharFromProgress(p, text);
@@ -225,8 +230,32 @@ function _ttsAlignContext() {
     return _ttsAlignCtx;
 }
 
-/* Reparte as palavras só no trecho em que há voz, para a faixa não correr no silêncio. */
-function _alignWordsToEnergy(buffer, text) {
+/* Pontos em que o áudio e o texto se encontram com certeza: o início e cada trecho que o
+   servidor informou. O tempo do servidor é ajustado à duração real do áudio decodificado.
+   Se as durações não baterem, as âncoras são ignoradas e sobra só o início. */
+function _alignCuts(pack, audioSec, textLen) {
+    var cuts = [{ t: 0, start: 0 }];
+    if (!pack || !pack.anchors || !pack.anchors.length || !(pack.dur > 0) || !(audioSec > 0)) return cuts;
+    var scale = audioSec / pack.dur;
+    if (scale < 0.92 || scale > 1.08) return cuts;
+    var lastT = 0;
+    var lastStart = 0;
+    for (var i = 0; i < pack.anchors.length; i++) {
+        var a = pack.anchors[i];
+        if (!a) continue;
+        var t = Number(a.t) * scale;
+        var start = a.start | 0;
+        if (!(t > lastT) || !(start > lastStart) || start >= textLen || t >= audioSec) continue;
+        cuts.push({ t: t, start: start });
+        lastT = t;
+        lastStart = start;
+    }
+    return cuts;
+}
+
+/* Reparte as palavras só no trecho em que há voz, para a faixa não correr no silêncio.
+   Com âncoras, a repartição recomeça a cada trecho e o erro não se acumula na página. */
+function _alignWordsToEnergy(buffer, text, pack) {
     var src = String(text || '');
     var words = [];
     var re = /\S+/g;
@@ -261,34 +290,48 @@ function _alignWordsToEnergy(buffer, text) {
     var sorted = energies.slice().sort(function(a, b) { return a - b; });
     var median = sorted[sorted.length >> 1] || 0;
     var thresh = median * 0.28;
-    var speech = [];
-    for (var f = 0; f < energies.length; f++) {
-        if (energies[f] > thresh) speech.push(f);
-    }
-    if (speech.length < energies.length * 0.15) {
-        speech = [];
-        for (var all = 0; all < energies.length; all++) speech.push(all);
-    }
-    var total = 0;
-    for (var w = 0; w < words.length; w++) total += words[w].weight;
-    if (!(total > 0)) return [];
-    var marks = [];
-    var cursor = 0;
     var step = hop / buffer.sampleRate;
-    for (var k = 0; k < words.length; k++) {
-        var at = speech[Math.min(speech.length - 1, Math.floor(cursor))];
-        marks.push({ t: Math.round(at * step * 1000) / 1000, start: words[k].start });
-        cursor += (words[k].weight / total) * speech.length;
+    var frames = energies.length;
+    var cuts = _alignCuts(pack, frames * step, src.length);
+    var marks = [];
+    var w = 0;
+    for (var seg = 0; seg < cuts.length; seg++) {
+        var last = seg + 1 >= cuts.length;
+        var from = Math.min(frames, Math.max(0, Math.round(cuts[seg].t / step)));
+        var to = last ? frames : Math.min(frames, Math.max(from, Math.round(cuts[seg + 1].t / step)));
+        var charEnd = last ? src.length : cuts[seg + 1].start;
+        var first = w;
+        var total = 0;
+        while (w < words.length && words[w].start < charEnd) {
+            total += words[w].weight;
+            w++;
+        }
+        if (w === first || !(total > 0)) continue;
+        var speech = [];
+        for (var f = from; f < to; f++) {
+            if (energies[f] > thresh) speech.push(f);
+        }
+        if (speech.length < (to - from) * 0.15) {
+            speech = [];
+            for (var all = from; all < to; all++) speech.push(all);
+        }
+        if (!speech.length) speech.push(Math.min(frames - 1, from));
+        var cursor = 0;
+        for (var k = first; k < w; k++) {
+            var at = speech[Math.min(speech.length - 1, Math.floor(cursor))];
+            marks.push({ t: Math.round(at * step * 1000) / 1000, start: words[k].start });
+            cursor += (words[k].weight / total) * speech.length;
+        }
     }
     return marks;
 }
 
-function refineTtsMarksFromAudio(arrayBuffer, text, key) {
+function refineTtsMarksFromAudio(arrayBuffer, text, key, pack) {
     var ctx = _ttsAlignContext();
     if (!ctx || !text || !arrayBuffer) return;
     var copy = arrayBuffer.slice(0);
     var done = function(buffer) {
-        var marks = _alignWordsToEnergy(buffer, text);
+        var marks = _alignWordsToEnergy(buffer, text, pack);
         if (!marks || !marks.length) return;
         if (typeof _applyRefinedSpokenMarks === 'function') _applyRefinedSpokenMarks(key, marks);
     };

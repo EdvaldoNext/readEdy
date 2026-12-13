@@ -1,7 +1,9 @@
 /**
  * ReadEra TTS Proxy — Supabase Edge Function (Deno)
  *
- * Cadeia em modo auto (mais estável primeiro):
+ * Cadeia em modo auto:
+ *   Com pack (tarja): Edge primeiro (tempos de palavra), depois a cadeia estável.
+ *   Sem pack: estáveis primeiro, Microsoft por último.
  *   1. OpenAI tts-1 — OPENAI_API_KEY
  *   2. Google Cloud TTS — GOOGLE_CLOUD_TTS_API_KEY
  *   3. Google Translate (gratuito, sem token Microsoft)
@@ -155,8 +157,8 @@ Deno.serve(async (req: Request) => {
 
     const sendText = text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text;
     logTtsUsage(auth.admin, auth.userId, voice, sendText.length);
-    const synth = await synthesizeWithFallback(sendText, voice, rate);
-    const body = pack ? packTtsBody(synth.audio, synth.words) : synth.audio;
+    const synth = await synthesizeWithFallback(sendText, voice, rate, pack);
+    const body = pack ? packTtsBody(synth.audio, synth.words, synth.anchors, synth.dur) : synth.audio;
 
     return new Response(body, {
       status: 200,
@@ -206,10 +208,64 @@ function concatChunks(chunks: Uint8Array[]): Uint8Array {
 /* ── Tempos de palavra (Edge) e pacote RDM1 ───────────────── */
 
 type WordMark = { t: number; start: number };
-type SynthResult = { audio: Uint8Array; words: WordMark[] };
+type SynthResult = { audio: Uint8Array; words: WordMark[]; anchors?: WordMark[]; dur?: number };
 
 function asAudio(audio: Uint8Array): SynthResult {
   return { audio, words: [] };
+}
+
+const MP3_KBPS_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+const MP3_KBPS_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+const MP3_HZ = [[11025, 12000, 8000], null, [22050, 24000, 16000], [44100, 48000, 32000]];
+
+/* Duração de um MP3 pela soma dos quadros (Layer III). Outro formato devolve 0. */
+function mp3DurationSec(bytes: Uint8Array): number {
+  const n = bytes.length;
+  let i = 0;
+  if (n > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    i = 10 + (((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f));
+  }
+  let sec = 0;
+  while (i + 4 <= n) {
+    const version = (bytes[i + 1] >> 3) & 3;
+    const kbpsIndex = bytes[i + 2] >> 4;
+    const hzIndex = (bytes[i + 2] >> 2) & 3;
+    const isFrame = bytes[i] === 0xff && (bytes[i + 1] & 0xe6) === 0xe2 && version !== 1 &&
+      kbpsIndex > 0 && kbpsIndex < 15 && hzIndex < 3;
+    if (!isFrame) {
+      i += 1;
+      continue;
+    }
+    const hz = MP3_HZ[version]![hzIndex];
+    const kbps = (version === 3 ? MP3_KBPS_V1 : MP3_KBPS_V2)[kbpsIndex];
+    const samples = version === 3 ? 1152 : 576;
+    sec += samples / hz;
+    i += Math.floor((samples / 8) * kbps * 1000 / hz) + ((bytes[i + 2] >> 1) & 1);
+  }
+  return sec;
+}
+
+/* Em que letra e em que segundo cada trecho começa. Com isso a tarja do app
+   se realinha a cada trecho, em vez de repartir a página inteira no chute. */
+function chunkAnchors(
+  source: string,
+  chunks: string[],
+  audioChunks: Uint8Array[],
+): { anchors: WordMark[]; dur: number } {
+  const none = { anchors: [], dur: 0 };
+  if (chunks.length < 2) return none;
+  const anchors: WordMark[] = [];
+  let pos = 0;
+  let sec = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const start = source.indexOf(chunks[i], pos);
+    const dur = mp3DurationSec(audioChunks[i]);
+    if (start < 0 || !(dur > 0)) return none;
+    anchors.push({ t: Math.round(sec * 1000) / 1000, start });
+    pos = start + chunks[i].length;
+    sec += dur;
+  }
+  return { anchors, dur: Math.round(sec * 1000) / 1000 };
 }
 
 function ticksToSec(offset: number): number {
@@ -233,8 +289,18 @@ function alignWords(source: string, raw: Array<{ t: number; text: string }>): Wo
   return out;
 }
 
-function packTtsBody(audio: Uint8Array, words: WordMark[]): Uint8Array {
-  const payload = new TextEncoder().encode(JSON.stringify({ words }));
+function packTtsBody(
+  audio: Uint8Array,
+  words: WordMark[],
+  anchors?: WordMark[],
+  dur?: number,
+): Uint8Array {
+  const meta: { words: WordMark[]; anchors?: WordMark[]; dur?: number } = { words };
+  if (anchors && anchors.length && dur && dur > 0) {
+    meta.anchors = anchors;
+    meta.dur = dur;
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(meta));
   const out = new Uint8Array(8 + payload.length + audio.length);
   out[0] = 0x52;
   out[1] = 0x44;
@@ -267,37 +333,65 @@ function collectEdgeMetadata(message: string, raw: Array<{ t: number; text: stri
 
 /* ── Cadeia de providers ───────────────────────────────────── */
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label + " timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function synthesizeWithFallback(
   text: string,
   voice: string,
   rate: number,
+  pack?: boolean,
 ): Promise<SynthResult> {
   const mode = (Deno.env.get("TTS_PROVIDER") || "auto").toLowerCase();
   const errors: string[] = [];
 
   const providers: Array<{ name: string; run: () => Promise<SynthResult> }> = [];
+  const edgeNpmQuick = () => withTimeout(synthesizeEdgeNpm(text, voice, rate), 8000, "edge-npm");
+  const edgeWsQuick = () => synthesizeEdgeWebSocket(text, voice, rate, { timeoutMs: 6000, retries: 0 });
+  const edgeNpmSlow = () => synthesizeEdgeNpm(text, voice, rate);
+  const edgeWsSlow = () => synthesizeEdgeWebSocket(text, voice, rate);
 
   if (mode === "openai") {
     providers.push({ name: "openai", run: () => synthesizeOpenAI(text, voice, rate).then(asAudio) });
   } else if (mode === "google") {
     providers.push({ name: "google-cloud", run: () => synthesizeGoogleCloud(text, voice, rate).then(asAudio) });
   } else if (mode === "edge") {
-    providers.push({ name: "edge-npm", run: () => synthesizeEdgeNpm(text, voice, rate) });
-    providers.push({ name: "edge-ws", run: () => synthesizeEdgeWebSocket(text, voice, rate) });
+    providers.push({ name: "edge-npm", run: edgeNpmSlow });
+    providers.push({ name: "edge-ws", run: edgeWsSlow });
   } else if (mode === "translate") {
-    providers.push({ name: "google-translate", run: () => synthesizeGoogleTranslate(text, voice).then(asAudio) });
+    providers.push({ name: "google-translate", run: () => synthesizeGoogleTranslate(text, voice) });
   } else {
-    /* auto: estáveis primeiro; Microsoft por último */
+    /* Com tarja (pack), Edge primeiro: só ele informa o tempo de cada palavra.
+       Sem tarja, a cadeia estável continua igual, para a voz não mudar. */
+    if (pack) {
+      providers.push({ name: "edge-npm", run: edgeNpmQuick });
+      providers.push({ name: "edge-ws", run: edgeWsQuick });
+    }
     if (Deno.env.get("OPENAI_API_KEY")) {
       providers.push({ name: "openai", run: () => synthesizeOpenAI(text, voice, rate).then(asAudio) });
     }
     if (Deno.env.get("GOOGLE_CLOUD_TTS_API_KEY")) {
       providers.push({ name: "google-cloud", run: () => synthesizeGoogleCloud(text, voice, rate).then(asAudio) });
     }
-    providers.push({ name: "google-translate", run: () => synthesizeGoogleTranslate(text, voice).then(asAudio) });
-    providers.push({ name: "streamelements", run: () => synthesizeStreamElements(text, voice).then(asAudio) });
-    providers.push({ name: "edge-npm", run: () => synthesizeEdgeNpm(text, voice, rate) });
-    providers.push({ name: "edge-ws", run: () => synthesizeEdgeWebSocket(text, voice, rate) });
+    providers.push({ name: "google-translate", run: () => synthesizeGoogleTranslate(text, voice) });
+    providers.push({ name: "streamelements", run: () => synthesizeStreamElements(text, voice) });
+    if (!pack) {
+      providers.push({ name: "edge-npm", run: edgeNpmSlow });
+      providers.push({ name: "edge-ws", run: edgeWsSlow });
+    }
   }
 
   for (const p of providers) {
@@ -444,7 +538,7 @@ function splitTextIntoChunks(text: string, maxLen: number): string[] {
 async function synthesizeGoogleTranslate(
   text: string,
   voice: string,
-): Promise<Uint8Array> {
+): Promise<SynthResult> {
   const lang = voiceToGoogleLang(voice);
   const chunks = splitTextIntoChunks(text, 180);
   const audioChunks: Uint8Array[] = [];
@@ -482,7 +576,7 @@ async function synthesizeGoogleTranslate(
     }
     if (!got) throw new Error(`Google Translate falhou (${chunk.length} chars)`);
   }
-  return concatChunks(audioChunks);
+  return { audio: concatChunks(audioChunks), words: [], ...chunkAnchors(text, chunks, audioChunks) };
 }
 
 /* ── StreamElements (gratuito, pt-BR) ──────────────────────── */
@@ -496,7 +590,7 @@ function mapStreamElementsVoice(voice: string): string {
 async function synthesizeStreamElements(
   text: string,
   voice: string,
-): Promise<Uint8Array> {
+): Promise<SynthResult> {
   const seVoice = mapStreamElementsVoice(voice);
   const chunks = splitTextIntoChunks(text, 250);
   const audioChunks: Uint8Array[] = [];
@@ -513,7 +607,7 @@ async function synthesizeStreamElements(
     if (buf.byteLength < 80) throw new Error("StreamElements: áudio vazio");
     audioChunks.push(new Uint8Array(buf));
   }
-  return concatChunks(audioChunks);
+  return { audio: concatChunks(audioChunks), words: [], ...chunkAnchors(text, chunks, audioChunks) };
 }
 
 /* ── edge-tts-universal (npm, dinâmico) ────────────────────── */
@@ -585,12 +679,15 @@ async function synthesizeEdgeWebSocket(
   text: string,
   voiceKey: string,
   rate: number,
+  opts?: { timeoutMs?: number; retries?: number },
 ): Promise<SynthResult> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const timeoutMs = opts && opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 22_000;
+  const retries = opts && opts.retries === 0 ? 0 : 1;
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return await synthesizeEdgeWebSocketOnce(text, voiceKey, rate);
+      return await synthesizeEdgeWebSocketOnce(text, voiceKey, rate, timeoutMs);
     } catch (e) {
-      if (attempt === 0) {
+      if (attempt < retries) {
         clockSkewSeconds += 30;
         continue;
       }
@@ -604,6 +701,7 @@ async function synthesizeEdgeWebSocketOnce(
   text: string,
   voiceKey: string,
   rate: number,
+  timeoutMs = 22_000,
 ): Promise<SynthResult> {
   const msVoice = toMicrosoftVoice(voiceKey);
   const pct = Math.round((rate - 1) * 100);
@@ -647,7 +745,7 @@ async function synthesizeEdgeWebSocketOnce(
       } else reject(new Error(reason ?? "Edge WS sem áudio"));
     };
 
-    const timer = setTimeout(() => done(false, "Edge WS timeout"), 22_000);
+    const timer = setTimeout(() => done(false, "Edge WS timeout"), timeoutMs);
 
     ws.onopen = () => {
       ws.send(speechConfig);

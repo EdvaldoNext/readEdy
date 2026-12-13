@@ -103,25 +103,58 @@ function invalidateTtsAudioCache() {
     _clearSpokenStore();
 }
 
-/* RDM1 + tamanho do JSON + tempos + MP3. Sem o selo, o corpo inteiro é o MP3 de sempre. */
+/* RDM1 + tamanho do JSON + tempos + MP3. Sem o selo, o corpo inteiro é o MP3 de sempre.
+   anchors: onde cada trecho do áudio começa, quando a voz não informa palavra por palavra. */
 function _splitSpokenPack(buf) {
     var bytes = new Uint8Array(buf);
     if (bytes.length >= 8 && bytes[0] === 0x52 && bytes[1] === 0x44 && bytes[2] === 0x4d && bytes[3] === 0x31) {
         var len = (bytes[4] << 24) | (bytes[5] << 16) | (bytes[6] << 8) | bytes[7];
         if (len >= 2 && (8 + len) < bytes.length) {
             var marks = [];
+            var anchors = [];
+            var dur = 0;
             try {
                 var json = new TextDecoder().decode(bytes.subarray(8, 8 + len));
                 var meta = JSON.parse(json);
                 if (meta && meta.words && meta.words.length) marks = meta.words;
+                if (meta && meta.anchors && meta.anchors.length && meta.dur > 0) {
+                    anchors = meta.anchors;
+                    dur = Number(meta.dur);
+                }
             } catch (e) {}
             return {
                 audio: bytes.subarray(8 + len),
-                marks: marks
+                marks: marks,
+                anchors: anchors,
+                dur: dur
             };
         }
     }
-    return { audio: bytes, marks: [] };
+    return { audio: bytes, marks: [], anchors: [], dur: 0 };
+}
+
+/* O servidor tira os espaços do começo do texto antes de falar.
+   Aqui os índices voltam a contar pelo texto que o app enviou. */
+function _alignPackToText(parsed, alignText) {
+    var s = String(alignText || '');
+    var lead = 0;
+    while (lead < s.length && /\s/.test(s.charAt(lead))) lead++;
+    if (!lead) return parsed;
+    function shift(list) {
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+            var m = list[i];
+            if (!m || !(m.start >= 0)) continue;
+            out.push({ t: m.t, start: (m.start | 0) + lead });
+        }
+        return out;
+    }
+    return {
+        audio: parsed.audio,
+        marks: shift(parsed.marks || []),
+        anchors: shift(parsed.anchors || []),
+        dur: parsed.dur
+    };
 }
 
 function _audioBytesBuffer(bytes) {
@@ -159,12 +192,12 @@ function _loadSpokenAudio(url, key, alignText) {
         if (!resp.ok) throw new Error('TTS HTTP ' + resp.status);
         return resp.arrayBuffer();
     }).then(function(buf) {
-        var parsed = _splitSpokenPack(buf);
+        var parsed = _alignPackToText(_splitSpokenPack(buf), alignText);
         if (!parsed.audio || parsed.audio.length < 80) throw new Error('TTS: áudio vazio');
         var blobUrl = URL.createObjectURL(new Blob([parsed.audio], { type: 'audio/mpeg' }));
         var entry = { blobUrl: blobUrl, marks: parsed.marks || [] };
         _rememberSpoken(key, entry);
-        if (!entry.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), alignText, key);
+        if (!entry.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), alignText, key, parsed);
         delete ttsSpokenFlight[key];
         return entry;
     }).catch(function(err) {
@@ -287,13 +320,13 @@ function _fetchTtsAudioUrl(text, voice, rate, onOk, onErr, targetPage, showBar) 
         return resp.arrayBuffer();
     }).then(function(buf) {
         if (ttsFetchInflight !== batch || !buf) return;
-        var parsed = _splitSpokenPack(buf);
+        var parsed = _alignPackToText(_splitSpokenPack(buf), sendText);
         if (!parsed.audio || parsed.audio.length < 80) throw new Error('TTS: áudio vazio');
         _revokeTtsBlobUrl();
         _ttsBlobUrlCache = URL.createObjectURL(new Blob([parsed.audio], { type: 'audio/mpeg' }));
         if (wantPack) {
             _rememberSpoken(key, { blobUrl: _ttsBlobUrlCache, marks: parsed.marks || [] });
-            if (!parsed.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), sendText, key);
+            if (!parsed.marks.length) refineTtsMarksFromAudio(_audioBytesBuffer(parsed.audio), sendText, key, parsed);
         }
         _flushTtsFetchInflight(null, _ttsBlobUrlCache, num, key);
     }).catch(function(e) {

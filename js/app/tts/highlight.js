@@ -418,8 +418,22 @@ function clearLineMarks() {
     }
 }
 
+/* O que a tarja deixou na tela na última palavra. A troca de palavra limpa só isso,
+   em vez de percorrer a página inteira a cada palavra — o que atrasava a tarja na voz rápida. */
+var ttsMarkedSpans = [];
+var ttsLineBand = null;
+var ttsHighlightLine = null;
+
+function clearMarkedSpans() {
+    for (var i = 0; i < ttsMarkedSpans.length; i++) clearSpanWordMarks(ttsMarkedSpans[i]);
+    ttsMarkedSpans = [];
+}
+
 function clearPdfHighlight() {
     ttsPdfHighlightLast = { start: -1, end: -1 };
+    clearMarkedSpans();
+    ttsLineBand = null;
+    ttsHighlightLine = null;
     clearLineMarks();
     if (!pdfTextLayerSpans) return;
     Object.keys(pdfTextLayerSpans).forEach(function(k) {
@@ -437,10 +451,11 @@ function spanMetrics(span) {
     };
 }
 
-/* Faixa atrás da linha da palavra falada. Colunas distantes não entram na mesma faixa. */
+/* Faixa atrás da linha da palavra falada. Colunas distantes não entram na mesma faixa.
+   Devolve a faixa e os trechos que ela cobre, para servir às outras palavras da linha. */
 function placeLineBand(activeSpan) {
     var layer = activeSpan.parentNode;
-    if (!layer) return;
+    if (!layer) return null;
     var box = spanMetrics(activeSpan);
     var nodes = layer.querySelectorAll('span[data-item-index]');
     var line = [];
@@ -473,8 +488,10 @@ function placeLineBand(activeSpan) {
     var minT = chosen[0].top;
     var maxR = 0;
     var maxB = 0;
+    var covered = [];
     for (var n = 0; n < chosen.length; n++) {
         var item = chosen[n];
+        covered.push(item.span);
         if (item.left < minL) minL = item.left;
         if (item.top < minT) minT = item.top;
         if (item.left + item.width > maxR) maxR = item.left + item.width;
@@ -487,6 +504,7 @@ function placeLineBand(activeSpan) {
     band.style.width = Math.max(8, maxR - minL + 4) + 'px';
     band.style.height = Math.max(8, maxB - minT + 2) + 'px';
     layer.insertBefore(band, layer.firstChild);
+    return { band: band, spans: covered };
 }
 
 function placeWordMark(span, leftPct, widthPct) {
@@ -497,6 +515,14 @@ function placeWordMark(span, leftPct, widthPct) {
     mark.style.width = widthPct + '%';
     span.appendChild(mark);
     span.classList.add('tts-active');
+    if (ttsMarkedSpans.indexOf(span) === -1) ttsMarkedSpans.push(span);
+}
+
+/* A faixa da linha continua valendo enquanto a palavra falada estiver num trecho que ela cobre. */
+function lineBandCovers(span) {
+    return !!(ttsLineBand && span && ttsLineBand.band.parentNode
+        && ttsLineBand.band.parentNode === span.parentNode
+        && ttsLineBand.spans.indexOf(span) !== -1);
 }
 
 function updatePdfReadHighlight(charIndex) {
@@ -526,10 +552,18 @@ function updatePdfReadHighlight(charIndex) {
         byItem[key].push(range);
     }
 
-    Object.keys(pdfTextLayerSpans).forEach(function(k) {
-        clearSpanWordMarks(pdfTextLayerSpans[k]);
+    clearMarkedSpans();
+
+    var firstSpan = null;
+    Object.keys(byItem).forEach(function(key) {
+        if (!firstSpan && pdfTextLayerSpans[key]) firstSpan = pdfTextLayerSpans[key];
     });
-    clearLineMarks();
+    if (firstSpan) {
+        var firstBox = spanMetrics(firstSpan);
+        ttsHighlightLine = { layer: firstSpan.parentNode, base: firstBox.top + firstBox.height };
+    } else if (!(ttsHighlightStyle() === 'band' && ttsLineBand)) {
+        ttsHighlightLine = null;
+    }
 
     Object.keys(byItem).forEach(function(key) {
         var span = pdfTextLayerSpans[key];
@@ -558,11 +592,14 @@ function updatePdfReadHighlight(charIndex) {
         }
     });
     if (ttsHighlightStyle() === 'band') {
-        var bandSpan = null;
-        Object.keys(byItem).forEach(function(key) {
-            if (!bandSpan && pdfTextLayerSpans[key]) bandSpan = pdfTextLayerSpans[key];
-        });
-        if (bandSpan) placeLineBand(bandSpan);
+        /* A faixa amarela fica na linha inteira. Sem lugar para a palavra, ela não some. */
+        if (firstSpan && !lineBandCovers(firstSpan)) {
+            clearLineMarks();
+            ttsLineBand = placeLineBand(firstSpan);
+        }
+    } else if (ttsLineBand) {
+        clearLineMarks();
+        ttsLineBand = null;
     }
 }
 
@@ -640,6 +677,13 @@ function updateHighlight(charIndex, charLength) {
     document.body.classList.toggle('tts-hl-band', band);
     document.body.classList.toggle('tts-hl-line', !band);
     var before = ttsPdfHighlightLast.start;
+    var lineBefore = ttsHighlightLine;
     updatePdfReadHighlight(charIndex, charLength);
-    if (isReading && ttsPdfHighlightLast.start !== before) scrollTtsHighlightIntoView();
+    if (!isReading || ttsPdfHighlightLast.start === before) return;
+    /* Na mesma linha a tela já está no lugar: rolar a cada palavra só gastava tempo.
+       Com zoom a linha passa da largura da tela, então segue palavra a palavra. */
+    var line = ttsHighlightLine;
+    var sameLine = before !== -1 && lineBefore && line && lineBefore.layer === line.layer
+        && Math.abs(lineBefore.base - line.base) <= 3;
+    if (!sameLine || document.body.classList.contains('pdf-zoomed')) scrollTtsHighlightIntoView();
 }
