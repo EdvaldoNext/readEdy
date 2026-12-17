@@ -169,7 +169,9 @@ function _setTtsWordMarks(marks, charOffset) {
     ttsWordMarks = out.length ? out : null;
 }
 
-/* A tarja usa um atraso curto do relógio do arquivo, para não acender à frente do som.
+/* A tarja usa um atraso curto, para não acender à frente do som.
+   O atraso é de relógio de parede: no arquivo ele cresce com a velocidade do player,
+   e o ouvido continua no mesmo ponto em 0,5×, 1× ou 2×.
    Pausa, continuar e pular frases usam o tempo sem este atraso. */
 var TTS_HIGHLIGHT_LAG_SEC = 0.05;
 
@@ -177,7 +179,10 @@ var TTS_HIGHLIGHT_LAG_SEC = 0.05;
 function _ttsCharFromAudioTime(time, text, forHighlight) {
     var t = Number(time);
     if (!(t > 0)) t = 0;
-    if (forHighlight) t = Math.max(0, t - TTS_HIGHLIGHT_LAG_SEC);
+    if (forHighlight) {
+        var rate = ttsAudioEl && ttsAudioEl.playbackRate > 0 ? ttsAudioEl.playbackRate : _ttsRate();
+        t = Math.max(0, t - TTS_HIGHLIGHT_LAG_SEC * rate);
+    }
     var marks = ttsWordMarks;
     if (marks && marks.length) {
         var lo = 0;
