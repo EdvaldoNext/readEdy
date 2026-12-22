@@ -108,10 +108,10 @@ function wireSettingsUi() {
         });
     }
 
-    /* ── opt-tts-highlight (sublinhado, desligado por padrão) ── */
+    /* ── opt-tts-highlight (ligado por padrão) ── */
     var hlCb = document.getElementById('opt-tts-highlight');
     if (hlCb) {
-        hlCb.checked = safeStorage.getItem('readera-tts-highlight') === '1';
+        hlCb.checked = safeStorage.getItem('readera-tts-highlight') !== '0';
         hlCb.addEventListener('change', function() {
             safeStorage.setItem('readera-tts-highlight', hlCb.checked ? '1' : '0');
             if (!hlCb.checked) clearPdfHighlight();
