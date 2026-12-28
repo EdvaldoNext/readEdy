@@ -20,7 +20,7 @@
     <script src="config.js?v=20261031b"></script>
     <!-- ?v= força o navegador/CDN a buscar a versão nova a cada deploy.
          Ao alterar css/app.css, incremente este valor (os módulos JS têm o próprio ?v= mais abaixo). -->
-    <link rel="stylesheet" href="./css/app.css?v=20261213b">
+    <link rel="stylesheet" href="./css/app.css?v=20261228i">
 </head>
 <body>
 
@@ -168,6 +168,7 @@
                         <input type="hidden" id="rate-range" value="1">
                         <span id="rate-label" style="display:none">1×</span>
                     </div>
+                    <p class="panel-hint">A voz da nuvem envia o texto da página ao Google para gerar o áudio. A voz do aparelho não faz esse envio.</p>
                     <label class="settings-row"><input type="checkbox" id="continuous-read" checked><span class="settings-row-text">Ler em sequência (próximas páginas)</span></label>
                     <p class="panel-hint">Só avança quando o áudio da página terminar de verdade (não ao pausar).</p>
                     <label class="settings-row"><input type="checkbox" id="opt-tts-highlight" checked><span class="settings-row-text">Destacar a palavra lida</span></label>
@@ -469,9 +470,8 @@
                             <button type="button" class="home-auth-recover-toggle" id="home-btn-recover-toggle">Esqueceu a senha?</button>
                         </div>
                         <button type="submit" class="home-account-btn home-auth-btn-primary" id="home-signup-submit">Criar conta</button>
+                        <p class="privacy-note">Ao criar a conta, o e-mail é usado para entrar e guardar seus PDFs. <button type="button" class="privacy-link" data-open-privacy>Ler privacidade</button></p>
                     </form>
-                    <p class="home-auth-divider">ou</p>
-                    <button type="button" class="home-account-btn" id="home-btn-google-signup">Continuar com Google</button>
                 </div>
                 <div class="home-plan-cards">
                     <article class="home-plan-card">
@@ -528,6 +528,10 @@
                 <button type="button" class="home-account-btn" id="home-btn-change-password">Alterar senha</button>
                 <button type="button" class="home-account-btn" id="home-btn-manage-subscription">Gerenciar assinatura</button>
                 <button type="button" class="home-account-btn" id="home-btn-signout">Sair da conta</button>
+            </div>
+            <div class="privacy-account-links">
+                <button type="button" class="home-account-btn" data-open-privacy>Ler privacidade</button>
+                <button type="button" class="home-account-btn hidden" id="btn-delete-account">Apagar minha conta</button>
             </div>
                 </div>
             </div>
@@ -712,15 +716,100 @@
 
 </div>
 
+<div id="delete-account-modal" class="privacy-modal hidden" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" aria-hidden="true">
+    <div class="privacy-card">
+        <div id="delete-account-step-reason">
+            <h2 id="delete-account-title">Antes de apagar a conta</h2>
+            <p>Se apagar, saem da nuvem o seu e-mail, os PDFs e os grifos. A assinatura ativa também é cancelada. Isso não tem volta.</p>
+            <p>Os PDFs que estão só neste aparelho continuam aqui.</p>
+            <p>Pode contar o motivo? Isso ajuda a melhorar o ReadEdy. Se algo falhou, você pode escrever em Falar sobre meus dados antes de apagar.</p>
+            <fieldset class="delete-reasons">
+                <legend>Por que você quer sair?</legend>
+                <label><input type="radio" name="delete-reason" value="Não estou usando"> Não estou usando</label>
+                <label><input type="radio" name="delete-reason" value="O preço"> O preço</label>
+                <label><input type="radio" name="delete-reason" value="Tive um problema no app"> Tive um problema no app</label>
+                <label><input type="radio" name="delete-reason" value="Prefiro outro aplicativo"> Prefiro outro aplicativo</label>
+                <label><input type="radio" name="delete-reason" value="Outro motivo"> Outro motivo</label>
+            </fieldset>
+            <label class="delete-reason-other-label hidden" for="delete-reason-other" id="delete-reason-other-wrap">Conte um pouco mais</label>
+            <textarea id="delete-reason-other" class="hidden" rows="3" maxlength="400"></textarea>
+            <div class="privacy-actions">
+                <button type="button" class="privacy-accept" id="delete-account-keep">Manter minha conta</button>
+                <button type="button" id="delete-account-continue" disabled>Continuar</button>
+            </div>
+        </div>
+        <div id="delete-account-step-confirm" class="hidden">
+            <h2 id="delete-account-confirm-title">Confirmar exclusão</h2>
+            <p>A conta será apagada agora. E-mail, PDFs da nuvem e grifos somem. A assinatura é cancelada.</p>
+            <p id="delete-account-reason-summary"></p>
+            <div class="privacy-actions">
+                <button type="button" class="privacy-accept" id="delete-account-keep-final">Manter minha conta</button>
+                <button type="button" id="delete-account-back">Voltar</button>
+                <button type="button" class="delete-account-danger" id="delete-account-confirm">Apagar conta</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="privacy-modal" class="privacy-modal hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-title" aria-hidden="true">
+    <div class="privacy-card">
+        <div id="privacy-notice">
+            <h2 id="privacy-title">Contagem de visitas</h2>
+            <p>Contamos a visita com um identificador neste aparelho, a página aberta, a cidade e o navegador. A leitura funciona sem isso.</p>
+            <div class="privacy-actions">
+                <button type="button" class="privacy-accept" id="privacy-accept">Aceito</button>
+                <button type="button" id="privacy-refuse">Agora não</button>
+                <button type="button" id="privacy-read">Ler</button>
+            </div>
+        </div>
+        <div id="privacy-full" class="hidden">
+            <h2>Privacidade</h2>
+            <p>O ReadEdy guarda dados para você entrar, ler e pagar o plano.</p>
+            <ul>
+                <li>Conta: e-mail, nome e senha. A senha fica protegida.</li>
+                <li>Sessão: aparelho e endereço de internet, para manter o login.</li>
+                <li>Leitura: PDFs, página atual, grifos e preferências.</li>
+                <li>Pagamento: e-mail e situação da assinatura, pelo Mercado Pago.</li>
+                <li>Voz: o texto da página vai ao Google para virar áudio, quando a voz da nuvem está ligada.</li>
+                <li>Visita: só se você aceitar. Fica por 6 meses e depois é apagada.</li>
+            </ul>
+            <p>Esses dados passam pelo banco do app, pela Cloudflare, pelo Mercado Pago e pelo Google, no login e na voz. Alguns desses serviços podem tratar dados fora do Brasil.</p>
+            <p>Você pode pedir para ver, corrigir ou apagar seus dados. Na conta, use Apagar minha conta. Para outro pedido, use Falar sobre meus dados.</p>
+            <p>Registros de pagamento podem ficar pelo tempo necessário para comprovar a cobrança.</p>
+            <div class="privacy-actions">
+                <button type="button" class="privacy-accept" id="privacy-contact-open">Falar sobre meus dados</button>
+                <button type="button" id="privacy-close">Fechar</button>
+            </div>
+        </div>
+        <div id="privacy-contact" class="hidden">
+            <h2>Falar sobre meus dados</h2>
+            <p>Escreva o pedido. A resposta vai para o e-mail informado.</p>
+            <form id="privacy-contact-form" class="privacy-contact-form">
+                <label for="privacy-contact-email">Seu e-mail</label>
+                <input type="email" id="privacy-contact-email" autocomplete="email" required>
+                <label for="privacy-contact-message">Pedido</label>
+                <textarea id="privacy-contact-message" rows="5" maxlength="2000" required></textarea>
+                <p class="privacy-contact-status hidden" id="privacy-contact-status"></p>
+                <div class="privacy-actions">
+                    <button type="submit" class="privacy-accept" id="privacy-contact-send">Enviar</button>
+                    <button type="button" id="privacy-contact-back">Voltar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script src="./js/cloud-client.js?v=20261206a"></script>
-<script src="./js/auth.js?v=20261031a"></script>
+<script src="./js/auth.js?v=20261228a"></script>
 <script src="./js/billing.js?v=20260824b"></script>
 <!-- App dividido em módulos (scripts clássicos, escopo global compartilhado).
      A ORDEM IMPORTA: core → ui → tts → account → cloud → home → reader → boot (boot sempre por último).
      Ao alterar qualquer módulo, incremente o ?v= (ou use o mesmo valor em todos). -->
 <script src="./js/app/core/polyfills.js?v=20261031d"></script>
-<script src="./js/app/core/utils.js?v=20261031d"></script>
+<script src="./js/app/core/utils.js?v=20261228a"></script>
+<script src="./js/app/privacy.js?v=20261228f"></script>
 <script src="./js/app/core/state.js?v=20261206z"></script>
+<script src="./js/app/core/routes.js?v=20261228a"></script>
 <script src="./js/app/ui/base.js?v=20261031d"></script>
 <script src="./js/app/ui/layout.js?v=20261206z"></script>
 <script src="./js/app/ui/settings.js?v=20261222a"></script>
@@ -733,20 +822,20 @@
 <script src="./js/app/tts/highlight.js?v=20261213b"></script>
 <script src="./js/app/tts/controls.js?v=20261128e"></script>
 <script src="./js/app/features/ocr.js?v=20261102b"></script>
-<script src="./js/app/account/access.js?v=20261031d"></script>
-<script src="./js/app/account/auth-ui.js?v=20261031d"></script>
+<script src="./js/app/account/access.js?v=20261228a"></script>
+<script src="./js/app/account/auth-ui.js?v=20261228c"></script>
 <script src="./js/app/cloud/client.js?v=20261128d"></script>
 <script src="./js/app/cloud/library.js?v=20261031d"></script>
-<script src="./js/app/cloud/documents.js?v=20261210a"></script>
+<script src="./js/app/cloud/documents.js?v=20261228a"></script>
 <script src="./js/app/home/covers.js?v=20261031d"></script>
 <script src="./js/app/home/mini-player.js?v=20261031d"></script>
 <script src="./js/app/home/stats.js?v=20261031d"></script>
-<script src="./js/app/home/library.js?v=20261031d"></script>
+<script src="./js/app/home/library.js?v=20261228a"></script>
 <script src="./js/app/home/favorites-notes.js?v=20261031d"></script>
-<script src="./js/app/home/navigation.js?v=20261206z"></script>
+<script src="./js/app/home/navigation.js?v=20261228a"></script>
 <script src="./js/app/home/lists.js?v=20261031d"></script>
-<script src="./js/app/home/wire.js?v=20261031d"></script>
-<script src="./js/app/reader/pdf-loader.js?v=20261210a"></script>
+<script src="./js/app/home/wire.js?v=20261228a"></script>
+<script src="./js/app/reader/pdf-loader.js?v=20261228a"></script>
 <script src="./js/app/reader/render.js?v=20261210a"></script>
 <script src="./js/app/reader/marks.js?v=20261213c"></script>
 <script src="./js/app/offline/store.js?v=20261206a"></script>
@@ -754,7 +843,7 @@
 <script src="./js/app/offline/voice.js?v=20261206c"></script>
 <script src="./js/app/offline/android-voice.js?v=20261213a"></script>
 <script src="./js/app/offline/playback.js?v=20261206d"></script>
-<script src="./js/app/offline/shell.js?v=20261206a"></script>
-<script src="./js/app/boot.js?v=20261128d"></script>
+<script src="./js/app/offline/shell.js?v=20261228a"></script>
+<script src="./js/app/boot.js?v=20261228b"></script>
 </body>
 </html>

@@ -104,6 +104,9 @@ function openHomeView(tab, userInitiated) {
     setHomeTab(tab);
     var viewer = document.getElementById('viewer-container');
     if (viewer) viewer.scrollTop = 0;
+    if (typeof syncAppRoute === 'function') {
+        syncAppRoute({ replace: !userInitiated || accessLockForcedConta });
+    }
 }
 
 function openReaderView() {
@@ -114,6 +117,7 @@ function openReaderView() {
     applyShellState();
     /* A área de render estava oculta: refazer o layout com a largura real */
     schedulePdfRelayout();
+    if (typeof syncAppRoute === 'function') syncAppRoute();
 }
 
 function setReaderTitle(title) {

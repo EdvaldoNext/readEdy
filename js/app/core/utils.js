@@ -150,7 +150,12 @@ function getVisitorId() {
     }
 }
 
+function visitConsentValue() {
+    try { return localStorage.getItem('readedy_visit_consent'); } catch (e) { return null; }
+}
+
 function trackSiteVisit() {
+    if (visitConsentValue() !== 'yes') return;
     var cfg = window.READERA_SUPABASE;
     if (!cfg || !cfg.url || !cfg.anonKey) return;
     var token = (window.ReadEdyAuth && ReadEdyAuth.isLoggedIn())

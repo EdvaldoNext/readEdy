@@ -46,7 +46,7 @@ async function createSubscription(request, env) {
 
   const checkoutToken = crypto.randomUUID();
   const app = String(body.back_url || appBase(env)).replace(/\/?$/, "");
-  const backUrl = `${app}/?checkout=${checkoutToken}&tab=conta`;
+  const backUrl = `${app}/conta?checkout=${checkoutToken}`;
   const webhookUrl = `${new URL(request.url).origin}/functions/v1/mercadopago-webhook`;
   const preference = {
     items: [{
@@ -403,8 +403,14 @@ async function syncPayment(env, paymentId) {
   }
 }
 
+export async function purgeOldVisits(env) {
+  const cutoff = new Date(Date.now() - 180 * 86400000).toISOString();
+  await execute(env, "DELETE FROM site_visits WHERE created_at < ?", [cutoff]);
+}
+
 export async function handleVisit(request, env) {
   if (request.method !== "POST") throw fail("Method not allowed", 405);
+  await purgeOldVisits(env);
   const body = await readJson(request);
   const visitorId = String(body.visitor_id || "").slice(0, 128);
   if (!visitorId) throw fail("visitor_id obrigatório", 400);

@@ -143,4 +143,7 @@ function wireHomeUi() {
     setHomeTab('inicio');
     renderHomeFromCloudLibrary([]);
     applyShellState();
+    if (typeof applyAppRouteFromLocation === 'function' && !appRouterReady) {
+        applyAppRouteFromLocation({ waitForDoc: typeof appRouteWantsReader === 'function' && appRouteWantsReader() });
+    }
 }

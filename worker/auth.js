@@ -1,3 +1,4 @@
+import { PANEL_EMAIL } from "./admin-access.js";
 import { execute, many, one, transaction } from "./db.js";
 import {
   addMs,
@@ -593,6 +594,7 @@ export async function handleAuth(request, env, url) {
     return signIn(request, env);
   }
   if (path === "/auth/v1/logout" && request.method === "POST") return signOut(request, env);
+  if (path === "/auth/v1/delete-account" && request.method === "POST") return deleteAccount(request, env);
   if (path === "/auth/v1/user" && request.method === "GET") return currentUser(request, env);
   if (path === "/auth/v1/user" && request.method === "PUT") return updatePassword(request, env);
   if (path === "/auth/v1/otp" && request.method === "POST") return magicLink(request, env);
@@ -601,6 +603,82 @@ export async function handleAuth(request, env, url) {
   if (path === "/auth/v1/authorize" && request.method === "GET") return googleStart(request, env, url);
   if (path === "/auth/v1/callback" && request.method === "GET") return googleCallback(request, env, url);
   throw fail("Not found", 404);
+}
+
+async function cancelMercadoPago(env, preapprovalId) {
+  const token = secret(env, "MERCADOPAGO_ACCESS_TOKEN");
+  if (!preapprovalId) return;
+  if (!token) throw fail("Não foi possível cancelar a assinatura agora. Tente de novo mais tarde.", 503);
+  const response = await fetch(`https://api.mercadopago.com/preapproval/${preapprovalId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "cancelled" }),
+  });
+  if (!response.ok && response.status !== 404) {
+    throw fail("Não foi possível cancelar a assinatura. Cancele no Mercado Pago e tente de novo.", 502);
+  }
+}
+
+async function notifyAccountDeleted(env, email, reason) {
+  const key = secret(env, "RESEND_API_KEY");
+  if (!key) return;
+  const to = secret(env, "PRIVACY_INBOX") || PANEL_EMAIL;
+  const from = secret(env, "AUTH_EMAIL_FROM") || DEFAULT_EMAIL_FROM;
+  const safeEmail = String(email || "").replace(/[<>&]/g, "");
+  const safeReason = String(reason || "Não informado").slice(0, 500);
+  await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: "ReadEdy — conta apagada",
+      text: `A conta ${safeEmail} foi apagada.\nMotivo: ${safeReason}`,
+      html: `<p>A conta <strong>${safeEmail}</strong> foi apagada.</p><p>Motivo: ${safeReason.replace(/</g, "&lt;")}</p>`,
+    }),
+  }).catch(() => {});
+}
+
+async function deleteAccount(request, env) {
+  const user = await userFromRequest(request, env);
+  if (!user) throw fail("Unauthorized", 401);
+  const body = await readJson(request).catch(() => ({}));
+  const reason = String(body.reason || "").trim().slice(0, 500);
+  const subs = await many(
+    env,
+    "SELECT mp_preapproval_id, status FROM subscriptions WHERE user_id = ?",
+    [user.id],
+  );
+  for (const sub of subs) {
+    const status = String(sub.status || "");
+    if (sub.mp_preapproval_id && (status === "active" || status === "trialing" || status === "past_due" || status === "pending")) {
+      await cancelMercadoPago(env, sub.mp_preapproval_id);
+    }
+  }
+  const docs = await many(env, "SELECT storage_path FROM documents WHERE user_id = ?", [user.id]);
+  if (env.PDFS) {
+    for (const doc of docs) {
+      if (doc.storage_path) await env.PDFS.delete(doc.storage_path);
+    }
+  }
+  await execute(env, "DELETE FROM site_visits WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM usage_logs WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM highlights WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM documents WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM user_preferences WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM subscriptions WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM auth_sessions WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM auth_identities WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM auth_one_time_tokens WHERE user_id = ? OR email = ?", [user.id, user.email || ""]);
+  await execute(env, "DELETE FROM profiles WHERE id = ?", [user.id]);
+  await execute(env, "UPDATE checkout_sessions SET user_id = NULL, payer_email = NULL WHERE user_id = ?", [user.id]);
+  await execute(env, "UPDATE billing_events SET user_id = NULL WHERE user_id = ?", [user.id]);
+  await execute(env, "DELETE FROM users WHERE id = ?", [user.id]);
+  await notifyAccountDeleted(env, user.email, reason);
+  return json({ ok: true });
 }
 
 async function basicTrialStatement(env, userId, now) {

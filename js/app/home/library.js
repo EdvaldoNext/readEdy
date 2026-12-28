@@ -122,7 +122,7 @@ function updateLibraryHeader() {
 
 function setLibraryView(mode) {
     libraryViewMode = mode || 'all';
-    openHomeView('biblioteca');
+    openHomeView('biblioteca', true);
     updateLibraryHeader();
     applyHomeSearch(homeSearchQuery);
 }

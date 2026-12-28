@@ -1,14 +1,14 @@
 /* ReadEdy · service worker
    Com internet, a rede responde como hoje.
    Sem internet, devolve a cópia já visitada da página, do CSS e do JS. */
-var SHELL_CACHE = 'readedy-shell-v15';
+var SHELL_CACHE = 'readedy-shell-v20';
 
 var SHELL_URLS = [
     './',
     './index.html',
     './manifest.webmanifest',
     './config.js?v=20261031b',
-    './css/app.css?v=20261213b',
+    './css/app.css?v=20261228i',
     './libs/pdf.min.js',
     './libs/pdf.worker.min.js',
     './docs/mockups/favicon-logo.png',
@@ -16,11 +16,13 @@ var SHELL_URLS = [
     './docs/mockups/icons/icon-192.png',
     './docs/mockups/icons/icon-512.png',
     './js/cloud-client.js?v=20261206a',
-    './js/auth.js?v=20261031a',
+    './js/auth.js?v=20261228a',
     './js/billing.js?v=20260824b',
     './js/app/core/polyfills.js?v=20261031d',
-    './js/app/core/utils.js?v=20261031d',
+    './js/app/core/utils.js?v=20261228a',
+    './js/app/privacy.js?v=20261228f',
     './js/app/core/state.js?v=20261206z',
+    './js/app/core/routes.js?v=20261228a',
     './js/app/ui/base.js?v=20261031d',
     './js/app/ui/layout.js?v=20261206z',
     './js/app/ui/settings.js?v=20261222a',
@@ -33,20 +35,20 @@ var SHELL_URLS = [
     './js/app/tts/highlight.js?v=20261213b',
     './js/app/tts/controls.js?v=20261128e',
     './js/app/features/ocr.js?v=20261102b',
-    './js/app/account/access.js?v=20261031d',
-    './js/app/account/auth-ui.js?v=20261031d',
+    './js/app/account/access.js?v=20261228a',
+    './js/app/account/auth-ui.js?v=20261228c',
     './js/app/cloud/client.js?v=20261128d',
     './js/app/cloud/library.js?v=20261031d',
-    './js/app/cloud/documents.js?v=20261210a',
+    './js/app/cloud/documents.js?v=20261228a',
     './js/app/home/covers.js?v=20261031d',
     './js/app/home/mini-player.js?v=20261031d',
     './js/app/home/stats.js?v=20261031d',
-    './js/app/home/library.js?v=20261031d',
+    './js/app/home/library.js?v=20261228a',
     './js/app/home/favorites-notes.js?v=20261031d',
-    './js/app/home/navigation.js?v=20261206z',
+    './js/app/home/navigation.js?v=20261228a',
     './js/app/home/lists.js?v=20261031d',
-    './js/app/home/wire.js?v=20261031d',
-    './js/app/reader/pdf-loader.js?v=20261210a',
+    './js/app/home/wire.js?v=20261228a',
+    './js/app/reader/pdf-loader.js?v=20261228a',
     './js/app/reader/render.js?v=20261210a',
     './js/app/reader/marks.js?v=20261213c',
     './js/app/offline/store.js?v=20261206a',
@@ -54,8 +56,8 @@ var SHELL_URLS = [
     './js/app/offline/voice.js?v=20261206c',
     './js/app/offline/android-voice.js?v=20261213a',
     './js/app/offline/playback.js?v=20261206d',
-    './js/app/offline/shell.js?v=20261206a',
-    './js/app/boot.js?v=20261128d'
+    './js/app/offline/shell.js?v=20261228a',
+    './js/app/boot.js?v=20261228b'
 ];
 
 self.addEventListener('install', function(event) {

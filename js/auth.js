@@ -59,22 +59,25 @@ window.ReadEdyAuth = (function() {
     }
 
     function getRedirectTo() {
-        var base = window.location.origin + window.location.pathname;
+        var origin = window.location.origin;
         try {
             if (window.ReadEdyBilling) {
                 var token = ReadEdyBilling.getCheckoutToken();
-                if (token) return base + '?checkout=' + encodeURIComponent(token) + '&tab=conta';
+                if (token) return origin + '/conta?checkout=' + encodeURIComponent(token);
+            }
+            if (typeof urlWantsAccountTab === 'function' && urlWantsAccountTab()) {
+                return origin + '/conta';
             }
             var u = new URL(window.location.href);
             if (u.searchParams.get('tab') === 'conta') {
-                return base + '?tab=conta';
+                return origin + '/conta';
             }
         } catch (e) {}
-        return base;
+        return origin + '/';
     }
 
     function getRecoveryRedirectTo() {
-        return window.location.origin + window.location.pathname + '?tab=conta';
+        return window.location.origin + '/conta';
     }
 
     function tryLinkCheckoutAfterLogin() {

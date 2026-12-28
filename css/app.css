@@ -1596,6 +1596,9 @@
             padding: 14px 16px;
             margin-bottom: 8px;
             cursor: pointer;
+            box-sizing: border-box;
+            width: 100%;
+            max-width: 100%;
         }
         .home-pro-banner--compact { margin-top: 20px; }
         .home-pro-icon { width: 28px; height: 28px; }
@@ -3783,7 +3786,6 @@
         .home-auth-tab.is-active { background: rgba(255,255,255,0.08); color: var(--home-text); font-weight: 600; }
         .home-signup-form { display: flex; flex-direction: column; gap: 8px; }
         .home-signup-form .home-auth-email-input { flex: none; width: 100%; box-sizing: border-box; }
-        .home-auth-divider { margin: 0; text-align: center; font-size: 0.78rem; color: var(--home-muted); }
         .home-plan-cards {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -3924,6 +3926,8 @@
             position: relative;
             display: block;
             width: min(440px, 100%);
+            max-width: 100%;
+            box-sizing: border-box;
             padding: 28px 26px 24px;
             border-radius: 22px;
             background: rgba(18, 20, 28, 0.58);
@@ -3986,13 +3990,6 @@
             min-height: 46px;
             font-weight: 800;
         }
-        body.access-locked #home-btn-google-signup {
-            justify-content: center;
-            text-align: center;
-            border-radius: 999px;
-            border: 1px solid rgba(255,255,255,0.16);
-            background: rgba(255,255,255,0.06);
-        }
         body.access-locked .home-auth-tab.is-active {
             background: rgba(248,153,29,0.18);
             color: #fff;
@@ -4002,11 +3999,16 @@
             0%, 100% { opacity: 0.7; transform: scale(1); }
             50% { opacity: 1; transform: scale(1.06); }
         }
+        @media (max-width: 1023px) {
+            body.access-locked .auth-stage {
+                padding-bottom: calc(16px + var(--nav-h) + env(safe-area-inset-bottom, 0px));
+            }
+        }
         @media (max-width: 860px) {
             body.access-locked .auth-stage {
                 flex-direction: column;
                 gap: 16px;
-                padding: 20px 16px;
+                padding: 20px 16px calc(16px + var(--nav-h) + env(safe-area-inset-bottom, 0px));
                 justify-content: flex-start;
                 overflow: auto;
             }
@@ -4014,7 +4016,47 @@
             .auth-logo { width: 128px; height: 128px; }
             .auth-wordmark { font-size: 1.7rem; }
             .auth-tagline { font-size: 0.88rem; }
-            body.access-locked .auth-glass { width: 100%; max-height: none; }
+            body.access-locked .auth-glass {
+                width: 100%;
+                max-width: 100%;
+                box-sizing: border-box;
+                max-height: none;
+                overflow: visible;
+                -webkit-flex-shrink: 0;
+                -ms-flex-negative: 0;
+                flex-shrink: 0;
+            }
+        }
+        @media (max-height: 520px) {
+            body.access-locked .auth-stage {
+                flex-direction: column;
+                align-items: stretch;
+                justify-content: flex-start;
+                gap: 8px;
+                padding: 8px 16px calc(8px + var(--nav-h) + env(safe-area-inset-bottom, 0px));
+                overflow: auto;
+            }
+            body.access-locked .auth-stage-brand {
+                flex-direction: row;
+                justify-content: center;
+                gap: 10px;
+                max-width: none;
+                text-align: left;
+            }
+            .auth-logo-wrap { width: 52px; height: 52px; }
+            .auth-logo { width: 44px; height: 44px; }
+            .auth-wordmark { margin: 0; font-size: 1.15rem; }
+            .auth-tagline { display: none; }
+            body.access-locked .auth-glass {
+                width: 100%;
+                max-width: 440px;
+                margin: 0 auto;
+                max-height: none;
+                overflow: visible;
+                -webkit-flex-shrink: 0;
+                -ms-flex-negative: 0;
+                flex-shrink: 0;
+            }
         }
 
         .home-library-offline {
@@ -4060,4 +4102,177 @@
         body.chrome-idle.pdf-is-open #nav-controls,
         body.chrome-idle.pdf-is-open #nav-controls * {
             pointer-events: none !important;
+        }
+
+        .privacy-note {
+            margin: 8px 0 0;
+            font-size: 14px;
+            line-height: 1.4;
+            color: var(--home-muted);
+        }
+        .privacy-note button,
+        .privacy-link {
+            background: none;
+            border: 0;
+            padding: 0;
+            color: var(--home-accent);
+            font: inherit;
+            font-size: 14px;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        .privacy-account-links {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .privacy-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1300;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding: 16px;
+            padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+            background: rgba(0, 0, 0, 0.45);
+        }
+        .privacy-modal.hidden { display: none; }
+        .privacy-card {
+            width: min(440px, 100%);
+            max-height: min(78vh, 640px);
+            overflow: auto;
+            background: #1a1d26;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 16px;
+            padding: 16px;
+            box-sizing: border-box;
+        }
+        #privacy-modal .privacy-card {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #privacy-modal .privacy-card > div:not(.hidden) {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: auto;
+        }
+        #privacy-modal .privacy-actions {
+            position: sticky;
+            bottom: 0;
+            background: #1a1d26;
+            padding-top: 8px;
+        }
+        .privacy-card h2 {
+            margin: 0 0 8px;
+            font-size: 18px;
+        }
+        .privacy-card p,
+        .privacy-card li {
+            font-size: 15px;
+            line-height: 1.45;
+            color: #e8e8e8;
+        }
+        .privacy-card ul { padding-left: 18px; margin: 8px 0; }
+        .privacy-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .privacy-actions button {
+            min-height: 44px;
+            padding: 0 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: #141414;
+            color: #fff;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .privacy-actions .privacy-accept {
+            background: #F8991D;
+            color: #111;
+            border-color: #F8991D;
+            font-weight: 600;
+        }
+        .privacy-contact-form {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .privacy-contact-form label {
+            font-size: 14px;
+            color: #e8e8e8;
+        }
+        .privacy-contact-form input,
+        .privacy-contact-form textarea {
+            width: 100%;
+            box-sizing: border-box;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: #141414;
+            color: #fff;
+            font: inherit;
+            font-size: 15px;
+            padding: 10px 12px;
+        }
+        .privacy-contact-status { margin: 0; }
+        .delete-reasons {
+            border: 0;
+            margin: 12px 0 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .delete-reasons legend {
+            font-size: 15px;
+            margin-bottom: 8px;
+            color: #fff;
+        }
+        .delete-reasons label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+            font-size: 15px;
+            color: #e8e8e8;
+        }
+        .delete-reason-other-label {
+            display: block;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        #delete-reason-other {
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 6px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: #141414;
+            color: #fff;
+            font: inherit;
+            font-size: 15px;
+            padding: 10px 12px;
+        }
+        .privacy-actions button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .delete-account-danger {
+            border-color: #c45c4a !important;
+            color: #ffd2cb !important;
+        }
+        #delete-account-modal .privacy-actions {
+            position: sticky;
+            bottom: 0;
+            background: #1a1d26;
+            padding-top: 8px;
+            padding-bottom: 2px;
         }

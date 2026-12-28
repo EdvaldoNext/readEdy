@@ -161,7 +161,6 @@ function wireSignupForm() {
     var emailInput = document.getElementById('home-signup-email');
     var passInput = document.getElementById('home-signup-password');
     var submitBtn = document.getElementById('home-signup-submit');
-    var googleBtn = document.getElementById('home-btn-google-signup');
     var rememberEl = document.getElementById('home-signup-remember');
     var recoverToggle = document.getElementById('home-btn-recover-toggle');
     var recoverForm = document.getElementById('home-auth-email-form');
@@ -215,15 +214,6 @@ function wireSignupForm() {
             submitBtn.disabled = false;
         });
     });
-
-    if (googleBtn) {
-        googleBtn.addEventListener('click', function() {
-            if (!window.ReadEdyAuth) return;
-            ReadEdyAuth.signInWithGoogle().catch(function(err) {
-                showNotification(err.message || String(err), true);
-            });
-        });
-    }
 
     setMode('signup');
 }

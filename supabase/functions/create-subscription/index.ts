@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
     const appBase = String(
       body.back_url || Deno.env.get("READEDY_APP_URL") || "https://readedy.vercel.app",
     ).replace(/\/?$/, "");
-    const backUrl = `${appBase}/?checkout=${checkoutToken}&tab=conta`;
+    const backUrl = `${appBase}/conta?checkout=${checkoutToken}`;
     const webhookUrl = `${supabaseUrl.replace(/\/$/, "")}/functions/v1/mercadopago-webhook`;
     const price = Number(plan.price_brl);
 

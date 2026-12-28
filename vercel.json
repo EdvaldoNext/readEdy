@@ -1,7 +1,20 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": ".",
+  "trailingSlash": false,
   "redirects": [
-    { "source": "/admin", "destination": "/admin/", "permanent": false }
+    { "source": "/admin", "destination": "/admin/", "permanent": false },
+    { "source": "/inicio", "destination": "/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/biblioteca", "destination": "/index.html" },
+    { "source": "/biblioteca/:view", "destination": "/index.html" },
+    { "source": "/favoritos", "destination": "/index.html" },
+    { "source": "/anotacoes", "destination": "/index.html" },
+    { "source": "/estatisticas", "destination": "/index.html" },
+    { "source": "/conta", "destination": "/index.html" },
+    { "source": "/lixeira", "destination": "/index.html" },
+    { "source": "/leitura", "destination": "/index.html" },
+    { "source": "/leitura/:id", "destination": "/index.html" }
   ]
 }

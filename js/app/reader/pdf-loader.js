@@ -64,6 +64,7 @@ function loadPdfFromArrayBuffer(arrayBuffer, opts, loadGen) {
         setReaderTitle(currentBookTitle);
         homeView = !!(opts && opts.startInHome);
         applyShellState();
+        if (typeof syncAppRoute === 'function') syncAppRoute({ replace: true });
         return renderPage(pageNum);
     }).then(function() {
         if (loadGen !== cloudLoadGen) return;

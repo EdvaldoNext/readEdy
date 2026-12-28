@@ -236,16 +236,19 @@ window.addEventListener('resize', function() {
 });
 
 wireAuthUi();
+wirePrivacyUi();
 
 if (window.ReadEdyBilling) ReadEdyBilling.onReturnFromMp();
-
-try {
-    var bootUrl = new URL(window.location.href);
-    if (bootUrl.searchParams.get('tab') === 'conta') {
-        setTimeout(function() { openHomeView('conta'); }, 0);
-    }
-} catch (e) {}
 
 initSupabaseClient();
 
 wireHomeUi();
+if (typeof wireAppRouter === 'function') wireAppRouter();
+if (typeof applyAppRouteFromLocation === 'function') {
+    var bootWantsReader = typeof appRouteWantsReader === 'function' && appRouteWantsReader();
+    applyAppRouteFromLocation({ waitForDoc: bootWantsReader });
+    var bootCfg = window.READERA_SUPABASE;
+    if (bootWantsReader && (!bootCfg || !bootCfg.url || !bootCfg.anonKey)) {
+        applyAppRouteFromLocation();
+    }
+}

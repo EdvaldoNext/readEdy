@@ -138,13 +138,24 @@ function openCloudDocumentFromRow(row, resetSelectValue, loadGen, startInHome) {
 
 function tryResumeLastCloudDocument() {
     if (!readeraSb) return Promise.resolve();
-    if (safeStorage.getItem(LS_RESUME_CLOUD) === '0') return Promise.resolve();
-    var id = safeStorage.getItem(LS_LAST_CLOUD_DOC);
-    if (!id) return Promise.resolve();
+    var routeDocId = (typeof appRouteReaderDocId === 'function') ? appRouteReaderDocId() : null;
+    var wantReader = typeof appRouteWantsReader === 'function' && appRouteWantsReader();
+    var id = routeDocId || safeStorage.getItem(LS_LAST_CLOUD_DOC);
+    if (!id) {
+        if (wantReader && typeof applyAppRouteFromLocation === 'function') {
+            applyAppRouteFromLocation();
+        }
+        return Promise.resolve();
+    }
+    if (!routeDocId && !wantReader && safeStorage.getItem(LS_RESUME_CLOUD) === '0') return Promise.resolve();
     return ownedDocuments().select('id, title, storage_path, last_page, deleted_at').eq('id', id).is('deleted_at', null).maybeSingle()
         .then(function(result) {
             var row = result.data, error = result.error;
-            if (error || !row) { persistLastCloudDocId(null); return; }
+            if (error || !row) {
+                persistLastCloudDocId(null);
+                if (wantReader && typeof applyAppRouteFromLocation === 'function') applyAppRouteFromLocation();
+                return;
+            }
             var gen = ++cloudLoadGen;
             setAppLoading(true, 'Abrindo último PDF da nuvem…', 'pdf');
 
@@ -156,14 +167,18 @@ function tryResumeLastCloudDocument() {
                 }
             }, 60000);
 
-            /* Retoma silenciosa: o livro fica pronto na Home ("Continue
-               ouvindo") em vez de saltar direto para a leitura. */
-            return openCloudDocumentFromRow(row, false, gen, true).catch(function(err) {
+            /* Sem rota de leitura: o livro fica pronto na Home.
+               Com /leitura, abre o leitor para o endereço bater com a tela. */
+            return openCloudDocumentFromRow(row, false, gen, !wantReader).catch(function(err) {
                 console.warn('Retoma nuvem:', err);
                 persistLastCloudDocId(null);
             }).then(function() {
                 clearTimeout(safetyTimer);
                 if (gen === cloudLoadGen) setAppLoading(false);
+                if (wantReader) {
+                    if (pdfDoc && typeof openReaderView === 'function') openReaderView();
+                    else if (typeof applyAppRouteFromLocation === 'function') applyAppRouteFromLocation();
+                }
             });
         });
 }

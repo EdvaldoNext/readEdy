@@ -27,6 +27,7 @@ function requirePaidAccess() {
 
 function urlWantsAccountTab() {
     try {
+        if (typeof parseAppRoute === 'function' && parseAppRoute().tab === 'conta') return true;
         return new URL(window.location.href).searchParams.get('tab') === 'conta';
     } catch (e) {
         return false;
