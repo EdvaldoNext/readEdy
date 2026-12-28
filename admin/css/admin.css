@@ -382,4 +382,78 @@ button.admin-stat.is-selected {
     border-radius: 4px;
 }
 
+.admin-delete-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 138, 138, 0.45);
+    background: transparent;
+    color: #ffb4b4;
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.admin-delete-btn:focus-visible,
+.admin-delete-danger:focus-visible,
+#admin-delete-keep:focus-visible {
+    outline: 2px solid var(--accent, #F8991D);
+    outline-offset: 2px;
+}
+
+.admin-delete-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.62);
+}
+
+.admin-delete-card {
+    width: min(440px, 100%);
+    padding: 20px;
+    border-radius: 16px;
+    background: #1a1d26;
+    border: 1px solid rgba(255,255,255,0.08);
+}
+
+.admin-delete-card h2 {
+    margin: 0 0 8px;
+    font-size: 1.15rem;
+}
+
+.admin-delete-card p { margin: 0 0 12px; line-height: 1.45; }
+
+.admin-delete-who {
+    font-weight: 700;
+    word-break: break-all;
+}
+
+.admin-delete-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.admin-delete-danger {
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: #c44545;
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.admin-delete-danger:disabled,
+#admin-delete-keep:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
 .hidden { display: none !important; }

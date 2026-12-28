@@ -6,6 +6,8 @@
     var emailsRevealed = false;
     var GRACE_MS = 3 * 86400000;
     var PANEL_EMAIL = 'edvaldomil@gmail.com';
+    var pendingDelete = null;
+    var deleteBusy = false;
 
     function $(id) { return document.getElementById(id); }
 
@@ -349,10 +351,103 @@
             tr.appendChild(badge);
             tr.appendChild(textCell(formatDate(row.subscription_started || row.joined_at)));
             tr.appendChild(textCell(formatDate(periodEnd(row))));
+            tr.appendChild(actionCell(row));
             tbody.appendChild(tr);
         });
         if (countEl) countEl.textContent = shown.length + (shown.length === 1 ? ' pessoa' : ' pessoas');
         show(empty, shown.length === 0);
+    }
+
+    function isPanelRow(row) {
+        var email = String(row && row.email || '').trim().toLowerCase();
+        var userId = window.ReadEdyAuth && ReadEdyAuth.getUserId ? ReadEdyAuth.getUserId() : '';
+        return email === PANEL_EMAIL || (userId && row && row.user_id === userId);
+    }
+
+    function actionCell(row) {
+        var td = document.createElement('td');
+        if (!row || !row.user_id || isPanelRow(row)) {
+            td.textContent = '—';
+            return td;
+        }
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'admin-delete-btn';
+        btn.textContent = 'Excluir';
+        btn.setAttribute('aria-label', 'Excluir conta ' + shownEmail(row));
+        btn.addEventListener('click', function() { openDeleteModal(row); });
+        td.appendChild(btn);
+        return td;
+    }
+
+    function setDeleteMsg(text) {
+        var el = $('admin-delete-msg');
+        if (el) el.textContent = text || '';
+    }
+
+    function openDeleteModal(row) {
+        pendingDelete = row;
+        var modal = $('admin-delete-modal');
+        var who = $('admin-delete-who');
+        if (who) who.textContent = shownEmail(row);
+        setDeleteMsg('');
+        var confirmBtn = $('admin-delete-confirm');
+        var keep = $('admin-delete-keep');
+        if (confirmBtn) confirmBtn.disabled = false;
+        if (keep) keep.disabled = false;
+        if (modal) {
+            modal.classList.remove('hidden');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+        if (keep) keep.focus();
+    }
+
+    function closeDeleteModal() {
+        if (deleteBusy) return;
+        pendingDelete = null;
+        var modal = $('admin-delete-modal');
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.setAttribute('aria-hidden', 'true');
+        }
+        setDeleteMsg('');
+    }
+
+    function confirmDeleteAccount() {
+        if (!pendingDelete || !pendingDelete.user_id || deleteBusy) return;
+        var confirmBtn = $('admin-delete-confirm');
+        var keepBtn = $('admin-delete-keep');
+        deleteBusy = true;
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (keepBtn) keepBtn.disabled = true;
+        setDeleteMsg('Apagando...');
+        var cfg = window.READERA_SUPABASE || {};
+        fetch(String(cfg.url || '').replace(/\/$/, '') + '/v1/admin/delete-account', {
+            method: 'POST',
+            headers: {
+                apikey: cfg.anonKey || '',
+                Authorization: 'Bearer ' + (ReadEdyAuth.getAccessToken() || ''),
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ user_id: pendingDelete.user_id })
+        }).then(function(res) {
+            return res.json().catch(function() { return {}; }).then(function(data) {
+                if (!res.ok) {
+                    var message = data && (data.error && data.error.message || data.error);
+                    throw new Error(typeof message === 'string' ? message : 'Não foi possível apagar a conta.');
+                }
+                return data;
+            });
+        }).then(function() {
+            deleteBusy = false;
+            closeDeleteModal();
+            return loadDashboard();
+        }).catch(function(err) {
+            deleteBusy = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+            if (keepBtn) keepBtn.disabled = false;
+            setDeleteMsg(err.message || 'Não foi possível apagar a conta.');
+        });
     }
 
     function renderAccountCards() {
@@ -552,6 +647,11 @@
                 });
         });
         $('admin-people-search').addEventListener('input', renderPeople);
+        $('admin-delete-keep').addEventListener('click', closeDeleteModal);
+        $('admin-delete-confirm').addEventListener('click', confirmDeleteAccount);
+        $('admin-delete-modal').addEventListener('click', function(e) {
+            if (e.target === $('admin-delete-modal')) closeDeleteModal();
+        });
         var filters = document.querySelectorAll('#admin-dashboard [data-filter]');
         for (var i = 0; i < filters.length; i++) {
             filters[i].addEventListener('click', function() {
@@ -572,6 +672,11 @@
         if (backdrop) backdrop.addEventListener('click', closeMobileNav);
         document.addEventListener('keydown', function(e) {
             if (e.key !== 'Escape') return;
+            var del = $('admin-delete-modal');
+            if (del && !del.classList.contains('hidden')) {
+                closeDeleteModal();
+                return;
+            }
             var box = $('admin-reveal-box');
             if (box && !box.classList.contains('hidden')) {
                 show(box, false);

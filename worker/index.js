@@ -1,4 +1,4 @@
-import { handleAuth } from "./auth.js";
+import { handleAdminDeleteAccount, handleAuth } from "./auth.js";
 import { handleAdminStorage, handleBilling, handleVisit, purgeOldVisits } from "./billing.js";
 import { applyCors, json } from "./http.js";
 import { handleAdminConceal, handleAdminReveal } from "./admin-reveal.js";
@@ -23,6 +23,7 @@ export default {
       else if (path === "/v1/query") response = await handleQuery(request, env);
       else if (path === "/v1/admin/reveal") response = await handleAdminReveal(request, env);
       else if (path === "/v1/admin/conceal") response = await handleAdminConceal(request, env);
+      else if (path === "/v1/admin/delete-account") response = await handleAdminDeleteAccount(request, env);
       else if (path.startsWith("/storage/")) response = await handleStorage(request, env, url);
       else if (path === "/functions/v1/create-subscription") response = await handleBilling(request, env, "create");
       else if (path === "/functions/v1/link-subscription") response = await handleBilling(request, env, "link");

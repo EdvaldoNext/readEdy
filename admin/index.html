@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#12141c">
     <title>ReadEdy Admin</title>
     <link rel="stylesheet" href="/css/app.css?v=20260824a">
-    <link rel="stylesheet" href="/admin/css/admin.css?v=20261128b">
+    <link rel="stylesheet" href="/admin/css/admin.css?v=20261228a">
     <script src="/js/cloud-client.js?v=20261128b"></script>
     <script src="/config.js?v=20261031b"></script>
 </head>
@@ -122,6 +122,7 @@
                                         <th>Situação</th>
                                         <th>Desde</th>
                                         <th>Válido até</th>
+                                        <th>Ação</th>
                                     </tr>
                                 </thead>
                                 <tbody></tbody>
@@ -205,7 +206,19 @@
             </main>
         </div>
     </div>
+    <div id="admin-delete-modal" class="admin-delete-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-delete-title" aria-hidden="true">
+        <div class="admin-delete-card">
+            <h2 id="admin-delete-title">Apagar esta conta?</h2>
+            <p id="admin-delete-text">O e-mail, os PDFs e os grifos saem da nuvem. A assinatura ativa também é cancelada. Isso não tem volta.</p>
+            <p id="admin-delete-who" class="admin-delete-who"></p>
+            <div class="admin-delete-actions">
+                <button type="button" class="home-account-btn" id="admin-delete-keep">Manter conta</button>
+                <button type="button" class="admin-delete-danger" id="admin-delete-confirm">Apagar conta</button>
+            </div>
+            <p id="admin-delete-msg" class="admin-msg" role="alert"></p>
+        </div>
+    </div>
     <script src="/js/auth.js"></script>
-    <script src="/admin/js/admin.js?v=20261128c"></script>
+    <script src="/admin/js/admin.js?v=20261228a"></script>
 </body>
 </html>

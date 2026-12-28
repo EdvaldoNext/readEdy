@@ -1,4 +1,4 @@
-import { PANEL_EMAIL } from "./admin-access.js";
+import { isPanelAdmin, PANEL_EMAIL } from "./admin-access.js";
 import { execute, many, one, transaction } from "./db.js";
 import {
   addMs,
@@ -642,11 +642,7 @@ async function notifyAccountDeleted(env, email, reason) {
   }).catch(() => {});
 }
 
-async function deleteAccount(request, env) {
-  const user = await userFromRequest(request, env);
-  if (!user) throw fail("Unauthorized", 401);
-  const body = await readJson(request).catch(() => ({}));
-  const reason = String(body.reason || "").trim().slice(0, 500);
+async function purgeUserAccount(env, user, reason) {
   const subs = await many(
     env,
     "SELECT mp_preapproval_id, status FROM subscriptions WHERE user_id = ?",
@@ -678,6 +674,30 @@ async function deleteAccount(request, env) {
   await execute(env, "UPDATE billing_events SET user_id = NULL WHERE user_id = ?", [user.id]);
   await execute(env, "DELETE FROM users WHERE id = ?", [user.id]);
   await notifyAccountDeleted(env, user.email, reason);
+}
+
+async function deleteAccount(request, env) {
+  const user = await userFromRequest(request, env);
+  if (!user) throw fail("Unauthorized", 401);
+  const body = await readJson(request).catch(() => ({}));
+  const reason = String(body.reason || "").trim().slice(0, 500);
+  await purgeUserAccount(env, user, reason);
+  return json({ ok: true });
+}
+
+export async function handleAdminDeleteAccount(request, env) {
+  if (request.method !== "POST") throw fail("Method not allowed", 405);
+  const admin = await userFromRequest(request, env);
+  if (!admin) throw fail("Faça login para usar o painel", 401);
+  if (!isPanelAdmin(admin)) throw fail("Esta conta não pode abrir o painel", 403);
+  const body = await readJson(request);
+  const userId = String(body.user_id || "").trim();
+  if (!userId) throw fail("Informe a conta", 400);
+  if (userId === admin.id) throw fail("Não é possível apagar a conta do painel", 400);
+  const target = await one(env, "SELECT id, email FROM users WHERE id = ?", [userId]);
+  if (!target) throw fail("Conta não encontrada", 404);
+  if (cleanEmail(target.email) === PANEL_EMAIL) throw fail("Não é possível apagar a conta do painel", 400);
+  await purgeUserAccount(env, target, "Apagada pelo painel administrativo");
   return json({ ok: true });
 }
 
