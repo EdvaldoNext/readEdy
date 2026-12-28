@@ -300,7 +300,7 @@ async function signIn(request, env) {
   const password = String(body.password || "");
   if (!email || !password) throw fail("Informe e-mail e senha", 400);
   const pepper = secret(env, "AUTH_SECRET");
-  const user = await one(env, "SELECT * FROM users WHERE email = ?", [email]);
+  let user = await one(env, "SELECT * FROM users WHERE email = ?", [email]);
   if (!user || !(await verifyPassword(password, user.encrypted_password, pepper))) {
     throw fail("E-mail ou senha inválidos", 400);
   }
