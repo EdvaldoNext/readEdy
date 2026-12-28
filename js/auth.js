@@ -77,7 +77,9 @@ window.ReadEdyAuth = (function() {
     }
 
     function getRecoveryRedirectTo() {
-        return window.location.origin + '/conta';
+        /* A página inicial existe no servidor local e no site publicado.
+           /conta só existe como rota da Vercel e dá 404 no servidor local. */
+        return window.location.origin + '/';
     }
 
     function tryLinkCheckoutAfterLogin() {

@@ -1,7 +1,6 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": ".",
-  "trailingSlash": false,
   "headers": [
     {
       "source": "/(.*)",

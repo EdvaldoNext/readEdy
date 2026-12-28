@@ -2,6 +2,7 @@
   "name": "readedy",
   "private": true,
   "scripts": {
-    "build": "node scripts/generate-config.js"
+    "build": "node scripts/generate-config.js",
+    "start": "node scripts/serve.js"
   }
 }

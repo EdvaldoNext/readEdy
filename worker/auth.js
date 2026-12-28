@@ -442,7 +442,8 @@ async function recovery(request, env) {
 async function verifyLink(request, env, url) {
   const token = url.searchParams.get("token") || "";
   const type = url.searchParams.get("type") || "magiclink";
-  const redirectTo = allowedRedirect(env, url.searchParams.get("redirect_to"));
+  const allowed = allowedRedirect(env, url.searchParams.get("redirect_to"));
+  const redirectTo = type === "recovery" ? new URL(allowed).origin + "/" : allowed;
   if (!token) throw fail("Link inválido", 400);
   const row = await one(
     env,

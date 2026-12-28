@@ -16,7 +16,7 @@ var SHELL_URLS = [
     './docs/mockups/icons/icon-192.png',
     './docs/mockups/icons/icon-512.png',
     './js/cloud-client.js?v=20261206a',
-    './js/auth.js?v=20261228a',
+    './js/auth.js?v=20261228b',
     './js/billing.js?v=20260824b',
     './js/app/core/polyfills.js?v=20261031d',
     './js/app/core/utils.js?v=20261228a',
