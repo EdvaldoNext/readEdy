@@ -14,7 +14,7 @@ export default {
     }
     const url = new URL(request.url);
     try {
-      const path = url.pathname;
+      const path = url.pathname.replace(/\/+$/, "") || "/";
       let response;
       if (path === "/health") {
         await purgeOldVisits(env).catch(() => {});

@@ -422,18 +422,27 @@
         if (keepBtn) keepBtn.disabled = true;
         setDeleteMsg('Apagando...');
         var cfg = window.READERA_SUPABASE || {};
-        fetch(String(cfg.url || '').replace(/\/$/, '') + '/v1/admin/delete-account', {
-            method: 'POST',
-            headers: {
-                apikey: cfg.anonKey || '',
-                Authorization: 'Bearer ' + (ReadEdyAuth.getAccessToken() || ''),
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ user_id: pendingDelete.user_id })
+        var payload = { user_id: pendingDelete.user_id };
+        var email = String(pendingDelete.email || '');
+        if (email.indexOf('@') > 0) payload.email = email;
+        var ready = client && client.auth && client.auth.getSession
+            ? client.auth.getSession()
+            : Promise.resolve();
+        ready.then(function() {
+            return fetch(String(cfg.url || '').replace(/\/$/, '') + '/v1/admin/delete-account', {
+                method: 'POST',
+                headers: {
+                    apikey: cfg.anonKey || '',
+                    Authorization: 'Bearer ' + (ReadEdyAuth.getAccessToken() || ''),
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
         }).then(function(res) {
             return res.json().catch(function() { return {}; }).then(function(data) {
                 if (!res.ok) {
                     var message = data && (data.error && data.error.message || data.error);
+                    if (message === 'Not found') message = 'A exclusão não chegou na API. Atualize a página e tente de novo.';
                     throw new Error(typeof message === 'string' ? message : 'Não foi possível apagar a conta.');
                 }
                 return data;

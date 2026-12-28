@@ -586,7 +586,7 @@ async function googleCallback(request, env, url) {
 }
 
 export async function handleAuth(request, env, url) {
-  const path = url.pathname;
+  const path = url.pathname.replace(/\/+$/, "") || "/";
   if (path === "/auth/v1/signup" && request.method === "POST") return signUp(request, env);
   if (path === "/auth/v1/token" && request.method === "POST") {
     const body = await request.clone().json().catch(() => ({}));
@@ -685,6 +685,21 @@ async function deleteAccount(request, env) {
   return json({ ok: true });
 }
 
+async function findAccountToDelete(env, userId, email) {
+  const byId = await one(env, "SELECT id, email FROM users WHERE id = ?", [userId]);
+  if (byId) return byId;
+  const profile = await one(env, "SELECT id, email FROM profiles WHERE id = ?", [userId]);
+  if (profile) {
+    const byProfileEmail = profile.email
+      ? await one(env, "SELECT id, email FROM users WHERE email = ?", [cleanEmail(profile.email)])
+      : null;
+    if (byProfileEmail) return byProfileEmail;
+    return { id: profile.id, email: profile.email || "" };
+  }
+  if (email) return one(env, "SELECT id, email FROM users WHERE email = ?", [email]);
+  return null;
+}
+
 export async function handleAdminDeleteAccount(request, env) {
   if (request.method !== "POST") throw fail("Method not allowed", 405);
   const admin = await userFromRequest(request, env);
@@ -692,12 +707,18 @@ export async function handleAdminDeleteAccount(request, env) {
   if (!isPanelAdmin(admin)) throw fail("Esta conta não pode abrir o painel", 403);
   const body = await readJson(request);
   const userId = String(body.user_id || "").trim();
-  if (!userId) throw fail("Informe a conta", 400);
-  if (userId === admin.id) throw fail("Não é possível apagar a conta do painel", 400);
-  const target = await one(env, "SELECT id, email FROM users WHERE id = ?", [userId]);
+  const email = cleanEmail(body.email);
+  if (!userId && !email) throw fail("Informe a conta", 400);
+  if (userId && userId === admin.id) throw fail("Não é possível apagar a conta do painel", 400);
+  const target = await findAccountToDelete(env, userId, email.includes("@") ? email : "");
   if (!target) throw fail("Conta não encontrada", 404);
-  if (cleanEmail(target.email) === PANEL_EMAIL) throw fail("Não é possível apagar a conta do painel", 400);
+  if (target.id === admin.id || cleanEmail(target.email) === PANEL_EMAIL) {
+    throw fail("Não é possível apagar a conta do painel", 400);
+  }
   await purgeUserAccount(env, target, "Apagada pelo painel administrativo");
+  if (userId && userId !== target.id) {
+    await execute(env, "DELETE FROM profiles WHERE id = ?", [userId]);
+  }
   return json({ ok: true });
 }
 
