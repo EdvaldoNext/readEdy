@@ -417,8 +417,7 @@ export async function handleQuery(request, env) {
     sql += " LIMIT ?";
     args.push(limitOf(body.limit));
     const result = finish(await many(env, sql, args), body.mode);
-    const hideEmails = request.headers.get("x-admin-mask") === "1";
-    if (hideEmails && body.table === "admin_user_storage" && Array.isArray(result.data) && !(await emailsUnlocked(request, env, user))) {
+    if (body.table === "admin_user_storage" && Array.isArray(result.data) && !(await emailsUnlocked(request, env, user))) {
       result.data = maskAccountRows(result.data);
     }
     return json(result);

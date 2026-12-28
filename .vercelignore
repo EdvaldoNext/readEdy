@@ -1,0 +1,11 @@
+worker
+turso
+supabase
+wrangler.jsonc
+.wrangler
+.github
+.agents
+.cursor
+node_modules
+SUPABASE_INDEPENDENCIA.md
+skills-lock.json

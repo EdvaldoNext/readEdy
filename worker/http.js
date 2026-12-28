@@ -1,9 +1,11 @@
 export const CORS = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-signature, x-request-id, x-admin-reveal, x-admin-mask",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  Vary: "Origin",
 };
+
+const PBKDF2_ITERATIONS = 100000;
 
 export function json(data, status = 200, extra) {
   return new Response(JSON.stringify(data), {
@@ -137,7 +139,86 @@ export function allowedRedirect(env, raw) {
   const host = url.hostname;
   const appHost = new URL(fallback).hostname;
   const local = host === "localhost" || host === "127.0.0.1";
-  const preview = host.endsWith(".vercel.app");
-  if (host === appHost || local || preview) return url.toString();
+  if (host === appHost || local) return url.toString();
   return fallback;
+}
+
+export function originAllowed(env, origin) {
+  if (!origin) return false;
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  const appHost = new URL(appBase(env)).hostname;
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  return url.hostname === appHost || local;
+}
+
+export function corsHeaders(request, env) {
+  const headers = { ...CORS };
+  const origin = request.headers.get("Origin") || "";
+  if (originAllowed(env, origin)) headers["Access-Control-Allow-Origin"] = origin;
+  return headers;
+}
+
+export function applyCors(request, env, response) {
+  const headers = new Headers(response.headers);
+  const cors = corsHeaders(request, env);
+  Object.keys(cors).forEach((key) => headers.set(key, cors[key]));
+  if (!cors["Access-Control-Allow-Origin"]) headers.delete("Access-Control-Allow-Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function pbkdf2Hex(password, salt, iterations) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: new TextEncoder().encode(salt),
+      iterations,
+    },
+    key,
+    256,
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+export async function hashPassword(password, pepper) {
+  const salt = randomToken(16);
+  const hash = await pbkdf2Hex(`${pepper}:${password}`, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${salt}$${hash}`;
+}
+
+export async function verifyPassword(password, stored, pepper) {
+  const parts = String(stored || "").split("$");
+  if (!pepper || !password) return false;
+  if (parts[0] === "hmac" && parts[1] && parts[2]) {
+    const actual = await hmacHex(pepper, `${parts[1]}:${password}`);
+    return timingSafeEqual(actual, parts[2]);
+  }
+  if (parts[0] === "pbkdf2" && parts[1] && parts[2] && parts[3]) {
+    const iterations = Number(parts[1]);
+    if (!Number.isInteger(iterations) || iterations < 10000 || iterations > PBKDF2_ITERATIONS) return false;
+    const actual = await pbkdf2Hex(`${pepper}:${password}`, parts[2], iterations);
+    return timingSafeEqual(actual, parts[3]);
+  }
+  return false;
+}
+
+export function passwordNeedsRehash(stored) {
+  return !String(stored || "").startsWith("pbkdf2$");
 }

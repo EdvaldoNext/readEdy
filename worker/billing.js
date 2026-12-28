@@ -45,7 +45,7 @@ async function createSubscription(request, env) {
   if (!payerEmail) throw fail("Crie sua conta ou entre antes de pagar.", 400);
 
   const checkoutToken = crypto.randomUUID();
-  const app = String(body.back_url || appBase(env)).replace(/\/?$/, "");
+  const app = appBase(env);
   const backUrl = `${app}/conta?checkout=${checkoutToken}`;
   const webhookUrl = `${new URL(request.url).origin}/functions/v1/mercadopago-webhook`;
   const preference = {

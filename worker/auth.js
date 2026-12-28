@@ -6,16 +6,19 @@ import {
   b64url,
   bearer,
   fail,
+  hashPassword,
   hmacHex,
   json,
   nowIso,
   parseJson,
+  passwordNeedsRehash,
   randomToken,
   readJson,
   secret,
   sha256Hex,
   timingSafeEqual,
   unb64url,
+  verifyPassword,
 } from "./http.js";
 
 const ACCESS_MS = 60 * 60 * 1000;
@@ -49,19 +52,6 @@ function sessionPayload(accessToken, refreshToken, user) {
     token_type: "bearer",
     user: publicUser(user),
   };
-}
-
-async function hashPassword(password, pepper) {
-  const salt = randomToken(16);
-  const hash = await hmacHex(pepper, `${salt}:${password}`);
-  return `hmac$${salt}$${hash}`;
-}
-
-async function verifyPassword(password, stored, pepper) {
-  const [kind, salt, hash] = String(stored || "").split("$");
-  if (kind !== "hmac" || !salt || !hash || !pepper) return false;
-  const actual = await hmacHex(pepper, `${salt}:${password}`);
-  return timingSafeEqual(actual, hash);
 }
 
 function cleanEmail(value) {
@@ -313,6 +303,15 @@ async function signIn(request, env) {
   const user = await one(env, "SELECT * FROM users WHERE email = ?", [email]);
   if (!user || !(await verifyPassword(password, user.encrypted_password, pepper))) {
     throw fail("E-mail ou senha inválidos", 400);
+  }
+  if (passwordNeedsRehash(user.encrypted_password)) {
+    const nextHash = await hashPassword(password, pepper);
+    await execute(env, "UPDATE users SET encrypted_password = ?, updated_at = ? WHERE id = ?", [
+      nextHash,
+      nowIso(),
+      user.id,
+    ]);
+    user = { ...user, encrypted_password: nextHash };
   }
   const promoted = await promoteAdmin(env, user);
   const session = await createSession(env, promoted, request);

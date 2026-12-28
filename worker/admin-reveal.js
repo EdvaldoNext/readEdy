@@ -4,14 +4,15 @@ import { execute, one } from "./db.js";
 import {
   addMs,
   fail,
-  hmacHex,
+  hashPassword,
   json,
   nowIso,
+  passwordNeedsRehash,
   randomToken,
   readJson,
   secret,
   sha256Hex,
-  timingSafeEqual,
+  verifyPassword,
 } from "./http.js";
 
 const REVEAL_KEY = "admin_email_reveal";
@@ -58,16 +59,11 @@ async function ensureRevealStore(env) {
 }
 
 async function hashRevealPassword(password, pepper) {
-  const salt = randomToken(16);
-  const hash = await hmacHex(pepper, `${salt}:${password}`);
-  return `hmac$${salt}$${hash}`;
+  return hashPassword(password, pepper);
 }
 
 async function passwordMatches(password, stored, pepper) {
-  const [kind, salt, hash] = String(stored || "").split("$");
-  if (kind !== "hmac" || !salt || !hash || !pepper) return false;
-  const actual = await hmacHex(pepper, `${salt}:${password}`);
-  return timingSafeEqual(actual, hash);
+  return verifyPassword(password, stored, pepper);
 }
 
 async function storedPassword(env) {
@@ -132,6 +128,13 @@ export async function handleAdminReveal(request, env) {
       [crypto.randomUUID(), user.id, nowIso()],
     );
     throw fail("Senha incorreta", 401);
+  }
+  if (passwordNeedsRehash(stored)) {
+    await execute(
+      env,
+      "UPDATE billing_settings SET value = ?, updated_at = ? WHERE key = ?",
+      [await hashRevealPassword(password, pepper), nowIso(), REVEAL_KEY],
+    );
   }
   const token = randomToken(32);
   const expiresAt = addMs(REVEAL_MS);

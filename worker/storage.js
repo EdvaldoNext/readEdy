@@ -64,7 +64,7 @@ async function getObject(request, env, url, objectPath) {
   const headers = new Headers();
   headers.set("Content-Type", object.httpMetadata?.contentType || "application/pdf");
   headers.set("Cache-Control", "private, max-age=60");
-  headers.set("Access-Control-Allow-Origin", "*");
+  headers.set("X-Content-Type-Options", "nosniff");
   return new Response(object.body, { status: 200, headers });
 }
 
