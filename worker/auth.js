@@ -642,6 +642,14 @@ async function notifyAccountDeleted(env, email, reason) {
   }).catch(() => {});
 }
 
+async function deleteUserRows(env, sql, args) {
+  try {
+    await execute(env, sql, args);
+  } catch (error) {
+    if (error.code !== "missing_table") throw error;
+  }
+}
+
 async function purgeUserAccount(env, user, reason) {
   const subs = await many(
     env,
@@ -660,18 +668,20 @@ async function purgeUserAccount(env, user, reason) {
       if (doc.storage_path) await env.PDFS.delete(doc.storage_path);
     }
   }
-  await execute(env, "DELETE FROM site_visits WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM usage_logs WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM highlights WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM documents WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM user_preferences WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM subscriptions WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM auth_sessions WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM auth_identities WHERE user_id = ?", [user.id]);
-  await execute(env, "DELETE FROM auth_one_time_tokens WHERE user_id = ? OR email = ?", [user.id, user.email || ""]);
-  await execute(env, "DELETE FROM profiles WHERE id = ?", [user.id]);
-  await execute(env, "UPDATE checkout_sessions SET user_id = NULL, payer_email = NULL WHERE user_id = ?", [user.id]);
-  await execute(env, "UPDATE billing_events SET user_id = NULL WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM site_visits WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM usage_logs WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM highlights WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM documents WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM user_preferences WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM subscriptions WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM auth_sessions WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM auth_identities WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM auth_one_time_tokens WHERE user_id = ? OR email = ?", [user.id, user.email || ""]);
+  await deleteUserRows(env, "DELETE FROM admin_reveal_grants WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM admin_reveal_attempts WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "DELETE FROM profiles WHERE id = ?", [user.id]);
+  await deleteUserRows(env, "UPDATE checkout_sessions SET user_id = NULL, payer_email = NULL WHERE user_id = ?", [user.id]);
+  await deleteUserRows(env, "UPDATE billing_events SET user_id = NULL WHERE user_id = ?", [user.id]);
   await execute(env, "DELETE FROM users WHERE id = ?", [user.id]);
   await notifyAccountDeleted(env, user.email, reason);
 }

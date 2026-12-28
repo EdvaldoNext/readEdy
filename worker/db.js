@@ -67,8 +67,9 @@ export async function pipeline(env, statements) {
       console.error("[turso]", JSON.stringify(result || data).slice(0, 500));
       const raw = String(result?.error?.message || result?.error || "Falha no banco");
       const unique = /UNIQUE constraint failed/i.test(raw);
+      const missingTable = /no such table/i.test(raw);
       const error = fail(unique ? raw : "Falha no banco", unique ? 409 : 500);
-      error.code = unique ? "unique" : "db";
+      error.code = unique ? "unique" : missingTable ? "missing_table" : "db";
       throw error;
     }
     parsed.push(rowsOf(result));
